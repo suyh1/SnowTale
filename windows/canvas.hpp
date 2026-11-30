@@ -17,6 +17,7 @@ public:
     void triangle(float x, float y, float halfWidth, float height, uint32_t color);
     bool present(HWND window, POINT origin);
     bool hasVisiblePixels() const;
+
 private:
     void release();
     void pixel(int x, int y, uint32_t rgb, unsigned alpha);

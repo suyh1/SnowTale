@@ -5,21 +5,26 @@
 
 Canvas::~Canvas() { release(); }
 void Canvas::release() {
-    if (previous) SelectObject(dc, previous);
-    if (bitmap) DeleteObject(bitmap);
-    if (dc) DeleteDC(dc);
+    if (previous)
+        SelectObject(dc, previous);
+    if (bitmap)
+        DeleteObject(bitmap);
+    if (dc)
+        DeleteDC(dc);
     dc = nullptr;
     previous = bitmap = nullptr;
     pixels = nullptr;
 }
 
 bool Canvas::resize(int w, int h, float dpiScale) {
-    if (pixels && w == width && h == height && scale == dpiScale) return true;
+    if (pixels && w == width && h == height && scale == dpiScale)
+        return true;
     release();
     width = w;
     height = h;
     scale = dpiScale;
-    if (w <= 0 || h <= 0) return false;
+    if (w <= 0 || h <= 0)
+        return false;
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = w;
@@ -29,16 +34,17 @@ bool Canvas::resize(int w, int h, float dpiScale) {
     dc = CreateCompatibleDC(nullptr);
     void* data = nullptr;
     bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
-    if (!dc || !bitmap) { release(); return false; }
+    if (!dc || !bitmap) {
+        release();
+        return false;
+    }
     previous = SelectObject(dc, bitmap);
     pixels = static_cast<uint32_t*>(data);
     clear();
     return true;
 }
 
-void Canvas::clear() {
-    std::memset(pixels, 0, size_t(width) * height * sizeof(*pixels));
-}
+void Canvas::clear() { std::memset(pixels, 0, size_t(width) * height * sizeof(*pixels)); }
 bool Canvas::hasVisiblePixels() const {
     return pixels && std::any_of(pixels, pixels + size_t(width) * height, [](uint32_t p) { return p >> 24; });
 }
@@ -51,13 +57,17 @@ void Canvas::pixel(int x, int y, uint32_t rgb, unsigned a) {
     dst = ((a + ((dst >> 24) * inv + 127) / 255) << 24) | channel(16) | channel(8) | channel(0);
 }
 void Canvas::disc(float cx, float cy, float r, uint32_t color) {
-    cx *= scale; cy *= scale; r *= scale;
+    cx *= scale;
+    cy *= scale;
+    r *= scale;
     float outer = r + 0.5f;
     for (int y = std::max(0, int(std::floor(cy - outer))); y < std::min(height, int(cy + outer + 1)); ++y) {
-        for (int x = std::max(0, int(std::floor(cx - outer))); x < std::min(width, int(cx + outer + 1)); ++x) {
+        for (int x = std::max(0, int(std::floor(cx - outer))); x < std::min(width, int(cx + outer + 1));
+             ++x) {
             float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
             float d2 = dx * dx + dy * dy;
-            if (d2 >= outer * outer) continue;
+            if (d2 >= outer * outer)
+                continue;
             float coverage = std::min(1.f, outer - std::sqrt(d2));
             pixel(x, y, color, unsigned((color >> 24) * coverage));
         }
@@ -67,7 +77,8 @@ void Canvas::rect(float x, float y, float w, float h, uint32_t color) {
     int x0 = std::max(0, int(std::round(x * scale))), x1 = std::min(width, int(std::round((x + w) * scale)));
     int y0 = std::max(0, int(std::round(y * scale))), y1 = std::min(height, int(std::round((y + h) * scale)));
     for (int row = y0; row < y1; ++row)
-        for (int col = x0; col < x1; ++col) pixel(col, row, color, color >> 24);
+        for (int col = x0; col < x1; ++col)
+            pixel(col, row, color, color >> 24);
 }
 void Canvas::line(float x, float y, float endX, float endY, float thickness, uint32_t color) {
     float dx = endX - x, dy = endY - y;

@@ -91,3 +91,9 @@ Remove-App
 Check ((Get-Content -LiteralPath $personalFile -Raw).Trim() -eq 'keep me') 'An unrelated user file survives uninstall'
 Check ((Startup-Value $runKey) -eq 'another-program.exe') 'A foreign startup command survives uninstall'
 Check (!(Test-Path $app)) 'The program is removed even when the user keeps files in its folder'
+
+$existingReadme = Join-Path $appDir 'README.md'
+Set-Content -LiteralPath $existingReadme -Value 'pre-existing document'
+$blocked = Start-Process $Installer -ArgumentList $flags -PassThru -WindowStyle Hidden
+Check ($blocked.WaitForExit(60000) -and $blocked.ExitCode -ne 0) 'A fresh install declines to overwrite a pre-existing file'
+Check ((Get-Content -LiteralPath $existingReadme -Raw).Trim() -eq 'pre-existing document') 'The pre-existing file is intact'
