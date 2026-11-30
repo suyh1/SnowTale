@@ -22,7 +22,8 @@ function Check([bool]$condition,[string]$description) {
     Write-Host $description
 }
 function Startup-Value([string]$key) {
-    Get-ItemPropertyValue $key $valueName -ErrorAction SilentlyContinue
+    $registryKey = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
+    if ($registryKey) { $registryKey.GetValue($valueName) }
 }
 Add-Type -Namespace SnowTaleTest -Name Native -MemberDefinition @'
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
