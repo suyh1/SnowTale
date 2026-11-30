@@ -1,5 +1,6 @@
 #include "scene.hpp"
 #include "media.hpp"
+#include "video.hpp"
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <mmsystem.h>
@@ -46,6 +47,7 @@ constexpr Field fields[] = {{L"Theme", &Settings::theme, automaticTheme, int(The
                             {L"Taskbar", &Settings::taskbarSnow, 0, 1},
                             {L"Battery", &Settings::battery, 0, 1},
                             {L"Fullscreen", &Settings::avoidFullscreen, 0, 1},
+                            {L"AvoidVideo", &Settings::avoidVideo, 0, 1},
                             {L"Balls", &Settings::balls, 0, 1},
                             {L"Lights", &Settings::lights, 0, 1},
                             {L"Palette", &Settings::palette, 0, 3},
@@ -140,6 +142,7 @@ struct DesktopScan {
     std::vector<RECT> above;
     std::vector<Ledge> edges;
     std::vector<WindowTop> windows;
+    std::vector<VideoWindow> stack;
     static BOOL CALLBACK visit(HWND w, LPARAM param) {
         auto& scan = *reinterpret_cast<DesktopScan*>(param);
         if (!IsWindowVisible(w) || isDesktop(w))
@@ -161,12 +164,14 @@ struct DesktopScan {
         GetClassNameW(w, name, 64);
         bool taskbar = wcscmp(name, L"Shell_TrayWnd") == 0 || wcscmp(name, L"Shell_SecondaryTrayWnd") == 0;
         auto style = GetWindowLongPtrW(w, GWL_EXSTYLE);
-        if (!taskbar && (style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)))
-            return TRUE;
         RECT r{}, visible{};
         if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) && !GetWindowRect(w, &r))
             return TRUE;
         if (!IntersectRect(&visible, &r, &scan.screen))
+            return TRUE;
+        if (scan.cfg.avoidVideo && !(style & WS_EX_TRANSPARENT))
+            scan.stack.push_back({w, pid, r});
+        if (!taskbar && (style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)))
             return TRUE;
         bool collect = taskbar ? scan.cfg.taskbarSnow != 0 : scan.cfg.windowSnow != 0;
         int top = int((r.top - scan.screen.top) / scan.scale);
@@ -269,6 +274,8 @@ private:
     Settings cfg;
     Canvas canvas;
     Scene scene;
+    VideoAvoidance video;
+    std::vector<RECT> videoMasks;
     Music music;
     Clock::time_point last;
 };
@@ -344,10 +351,16 @@ void App::refreshTheme() {
 }
 void App::scanDesktop() {
     layoutDirty = false;
-    DesktopScan scan{screen, scale, cfg, {}, {}, {}};
-    if (!cabin && (cfg.windowSnow || cfg.taskbarSnow))
+    DesktopScan scan{screen, scale, cfg, {}, {}, {}, {}};
+    if (!cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo))
         EnumWindows(DesktopScan::visit, reinterpret_cast<LPARAM>(&scan));
     scene.surfaces(scan.edges, scan.windows, animating);
+    if (cfg.avoidVideo && !cabin)
+        videoMasks = video.update(scan.stack, screen, cfg.battery != 0);
+    else {
+        video.reset();
+        videoMasks.clear();
+    }
 }
 void App::monitor() {
     if (!inMenu)
@@ -366,6 +379,10 @@ void App::monitor() {
     bool visible = cabin || (!paused && (!cfg.avoidFullscreen || !fullscreen(screen)));
     if (visible)
         scanDesktop();
+    else {
+        video.reset();
+        videoMasks.clear();
+    }
     if (visible == animating)
         return;
     animating = visible;
@@ -380,7 +397,7 @@ void App::monitor() {
     }
 }
 void App::animate() {
-    if (layoutDirty && !cabin && (cfg.windowSnow || cfg.taskbarSnow))
+    if (layoutDirty && !cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo))
         scanDesktop();
     auto now = Clock::now();
     float dt = std::chrono::duration<float>(now - last).count();
@@ -392,6 +409,8 @@ void App::animate() {
                   !inMenu && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0});
     canvas.clear();
     scene.draw(canvas, cfg);
+    for (RECT mask : videoMasks)
+        canvas.clearArea(mask);
     canvas.present(window, {screen.left, screen.top});
 }
 void App::menu() {
@@ -402,6 +421,7 @@ void App::menu() {
     auto root = m.root;
     const auto& t = themeInfo(scene.theme());
     bool classic = scene.theme() == ThemeId::Christmas;
+    Landing landing = landingOf(t.drift);
     auto themeMenu = m.submenu(root, (std::wstring(L"桌面主题 · ") + t.name).c_str());
     auto choice = [&](HMENU group, ThemeId id) {
         m.item(group, themeInfo(id).name, [this, id] { cfg.theme = int(id); }, cfg.theme == int(id));
@@ -422,7 +442,8 @@ void App::menu() {
     }
     choice(themeMenu, ThemeId::Christmas);
     m.item(root, paused ? L"继续桌面动画" : L"暂停桌面动画", [&] { paused = !paused; });
-    auto weather = m.submenu(root, classic ? L"天气与积雪" : L"飘落与堆积");
+    auto weather = m.submenu(root, classic ? L"天气与积雪" : landing == Landing::water ? L"雨滴与水流" :
+                                 landing == Landing::fade ? L"飘落与消散" : L"飘落与堆积");
     m.choices(weather, classic ? L"雪量" : L"飘落数量", cfg.flakes,
               {{40, L"稀疏 · 40"},
                {180, L"轻盈 · 180"},
@@ -432,10 +453,13 @@ void App::menu() {
     m.choices(weather, classic ? L"雪花大小" : L"飘落物大小", cfg.size,
               {{55, L"小"}, {100, L"标准"}, {165, L"大"}});
     m.choices(weather, L"风向", cfg.wind, {{-100, L"向左"}, {0, L"自然"}, {100, L"向右"}});
-    m.choices(weather, classic ? L"积雪厚度" : L"堆积厚度", cfg.depth,
-              {{10, L"薄"}, {24, L"标准"}, {48, L"厚"}});
-    m.toggle(weather, classic ? L"窗口顶部积雪" : L"沿窗口堆积", cfg.windowSnow);
-    m.toggle(weather, classic ? L"任务栏顶部积雪" : L"沿任务栏堆积", cfg.taskbarSnow);
+    if (landing == Landing::pile)
+        m.choices(weather, classic ? L"积雪厚度" : L"堆积厚度", cfg.depth,
+                  {{10, L"薄"}, {24, L"标准"}, {48, L"厚"}});
+    m.toggle(weather, classic ? L"窗口顶部积雪" : landing == Landing::water ? L"雨滴沿窗沿滑落" :
+                          landing == Landing::fade ? L"光点在窗沿消散" : L"沿窗口堆积", cfg.windowSnow);
+    m.toggle(weather, classic ? L"任务栏顶部积雪" : landing == Landing::water ? L"雨滴沿任务栏滑落" :
+                          landing == Landing::fade ? L"光点在任务栏消散" : L"沿任务栏堆积", cfg.taskbarSnow);
     m.item(weather, classic ? L"漫天飞雪" : L"洒满桌面", [&] { scene.burst(); });
     auto toys = m.submenu(root, classic ? L"雪球与伙伴" : L"信物与伙伴");
     m.toggle(toys, classic ? L"雪球互动" : L"滚动与抛掷信物", cfg.balls);
@@ -449,13 +473,15 @@ void App::menu() {
     for (int i = 0; i < 6; ++i)
         m.choices(toys, classic ? pets[i] : seasonalPets[i], cfg.counts[i],
                   {{0, L"无"}, {1, L"1 只"}, {2, L"2 只"}, {3, L"3 只"}});
-    auto plow = m.submenu(root, classic ? L"铲雪车" : L"清扫花车");
-    m.item(plow, L"立即出车", [&] { scene.sweep(); });
-    m.toggle(plow, L"定时出车", cfg.plow);
-    m.choices(plow, L"出车间隔", cfg.plowSeconds,
-              {{60, L"1 分钟"}, {180, L"3 分钟"}, {300, L"5 分钟"}, {600, L"10 分钟"}});
-    m.choices(plow, L"车身涂装", cfg.plowStyle, {{0, L"经典黄"}, {1, L"朱红"}, {2, L"栗棕"}, {3, L"冰蓝"}});
-    m.choices(plow, L"行驶速度", cfg.plowSpeed, {{50, L"慢"}, {100, L"标准"}, {220, L"快"}});
+    if (landing == Landing::pile) {
+        auto plow = m.submenu(root, classic ? L"铲雪车" : L"清扫花车");
+        m.item(plow, L"立即出车", [&] { scene.sweep(); });
+        m.toggle(plow, L"定时出车", cfg.plow);
+        m.choices(plow, L"出车间隔", cfg.plowSeconds,
+                  {{60, L"1 分钟"}, {180, L"3 分钟"}, {300, L"5 分钟"}, {600, L"10 分钟"}});
+        m.choices(plow, L"车身涂装", cfg.plowStyle, {{0, L"经典黄"}, {1, L"朱红"}, {2, L"栗棕"}, {3, L"冰蓝"}});
+        m.choices(plow, L"行驶速度", cfg.plowSpeed, {{50, L"慢"}, {100, L"标准"}, {220, L"快"}});
+    }
     auto holiday = m.submenu(root, classic ? L"圣诞装饰" : L"时令装饰与巡游");
     m.toggle(holiday, classic ? L"彩灯串" : L"窗沿挂饰", cfg.lights);
     m.toggle(holiday, t.ornament, cfg.trees);
@@ -475,6 +501,7 @@ void App::menu() {
               {{0, L"仅手动"}, {30, L"30 秒"}, {60, L"1 分钟"}, {180, L"3 分钟"}, {600, L"10 分钟"}});
     AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
     m.toggle(root, L"全屏应用时隐藏", cfg.avoidFullscreen);
+    m.toggle(root, L"避开视频画面", cfg.avoidVideo);
     m.toggle(root, L"省电模式", cfg.battery);
     auto startup = startupState();
     m.item(
@@ -608,9 +635,22 @@ int closeInstalledCopy() {
 int selfTest() {
     if (!checkWindowSnow())
         return 17;
+    if (!checkVideoAvoidance())
+        return 18;
     if (!checkMedia())
         return 10;
     Canvas buffer;
+    if (!buffer.resize(150, 90, 1.5f))
+        return 11;
+    buffer.clear();
+    buffer.rect(8, 8, 8, 8, 0xffffffff);
+    buffer.rect(40, 8, 8, 8, 0xffffffff);
+    buffer.clearArea({-10, 0, 26, 26});
+    if (!buffer.hasVisiblePixels())
+        return 19;
+    buffer.clearArea({59, 10, 74, 26});
+    if (buffer.hasVisiblePixels())
+        return 19;
     if (!buffer.resize(320, 200, 1))
         return 11;
     Settings cfg;

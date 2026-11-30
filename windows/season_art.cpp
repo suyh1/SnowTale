@@ -386,6 +386,12 @@ void drawDrift(Canvas& c, const Theme& t, float x, float y, float r, float phase
     case Drift::Rain:
         c.line(x, y, x - 1.2f * r, y + 2.8f * r, .9f, color);
         break;
+    case Drift::Ribbon: {
+        float bend = std::sin(phase * 2) * r;
+        c.line(x - bend, y - r * 1.8f, x + bend, y, r * .75f, color);
+        c.line(x + bend, y, x - bend * .6f, y + r * 1.4f, r * .6f, color);
+        break;
+    }
     case Drift::Petal:
         c.ellipse(x, y, r * (.75f + .4f * std::sin(phase)), r * 1.15f, color);
         if (r > 2)

@@ -90,6 +90,14 @@ void drawTruck(Canvas& c, float x, float y, int style) {
 void Scene::setTheme(ThemeId next) {
     if (activeTheme == next)
         return;
+    if (landingOf(themeInfo(activeTheme).drift) != landingOf(themeInfo(next).drift)) {
+        for (auto& b : banks)
+            std::fill(b.depth.begin(), b.depth.end(), 0.f);
+        flakes.clear();
+        truck = -100;
+        plowWindow = 0;
+        sinceSweep = 0;
+    }
     activeTheme = next;
     ornaments = {};
     gifts.clear();
@@ -138,6 +146,8 @@ int Scene::stageAt(int x) const {
     return height;
 }
 void Scene::sweep() {
+    if (landingOf(themeInfo(activeTheme).drift) != Landing::pile)
+        return;
     if (truck < -50)
         truck = -40;
     sinceSweep = 0;
@@ -160,6 +170,8 @@ void Scene::burst() {
 void Scene::scatter(float x, float y, int count) {
     for (int i = 0; i < count && !flakes.empty(); ++i) {
         auto& flake = flakes[rng() % flakes.size()];
+        flake.state = DropState::falling;
+        flake.age = 0;
         flake.x = x + random(-13, 13);
         flake.y = y - random(3, 24);
     }
@@ -359,6 +371,10 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
     } else if (drift == Drift::Petal || drift == Drift::Star)
         fall *= .72f;
     for (auto& f : flakes) {
+        if (landingOf(drift) != Landing::pile) {
+            updateTransient(f, landingOf(drift), dt, gust, fall);
+            continue;
+        }
         f.x += (gust + std::sin(time + f.phase) * sway) * dt;
         if (f.x < 0)
             f.x += width;
@@ -387,7 +403,8 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
     shots.erase(std::remove_if(shots.begin(), shots.end(),
                                [this](const Shot& s) { return s.x < 0 || s.x > width || s.y > height; }),
                 shots.end());
-    updatePlow(dt, cfg);
+    if (landingOf(drift) == Landing::pile)
+        updatePlow(dt, cfg);
     sinceFlight += dt;
     if (cfg.santa && sinceFlight >= cfg.flightSeconds)
         fly();
@@ -553,7 +570,20 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
     for (const auto& f : flakes) {
         float r = f.r * cfg.size / 100;
         if (!classic) {
-            drawDrift(c, t, f.x, f.y, r, time * .85f + f.phase);
+            if (f.state == DropState::rolling) {
+                c.ellipse(f.x, f.y - 1, r * 1.45f, r * .63f, 0xbc000000 | (t.color & 0xffffff));
+                c.disc(f.x - r * .45f, f.y - 1.6f, r * .3f, t.highlight);
+            } else if (f.state == DropState::impact && t.drift == Drift::Rain) {
+                float progress = std::min(1.f, f.age / .32f);
+                auto color = (uint32_t(165 * (1 - progress)) << 24) | (t.highlight & 0xffffff);
+                c.ellipse(f.x, f.y - 1, r * (1 + progress * 3), .9f, color);
+            } else if (f.state == DropState::dripping) {
+                c.ellipse(f.x, f.y, r * .7f, r * 1.45f, 0xcf000000 | (t.color & 0xffffff));
+            } else {
+                if (f.state == DropState::impact)
+                    r *= std::max(0.f, 1 - f.age / .32f);
+                drawDrift(c, t, f.x, f.y, r, time * .85f + f.phase);
+            }
             continue;
         }
         if (f.r > 2.55f) {

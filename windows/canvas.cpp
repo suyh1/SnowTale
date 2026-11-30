@@ -46,6 +46,12 @@ bool Canvas::resize(int w, int h, float dpiScale) {
 }
 
 void Canvas::clear() { std::memset(pixels, 0, size_t(width) * height * sizeof(*pixels)); }
+void Canvas::clearArea(RECT area) {
+    RECT bounds{0, 0, width, height}, clipped{};
+    if (IntersectRect(&clipped, &area, &bounds))
+        for (int y = clipped.top; y < clipped.bottom; ++y)
+            std::fill_n(pixels + size_t(y) * width + clipped.left, clipped.right - clipped.left, 0u);
+}
 bool Canvas::hasVisiblePixels() const {
     return pixels && std::any_of(pixels, pixels + size_t(width) * height, [](uint32_t p) { return p >> 24; });
 }

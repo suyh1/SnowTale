@@ -12,6 +12,7 @@ public:
     ~Canvas();
     bool resize(int width, int height, float dpiScale);
     void clear();
+    void clearArea(RECT pixelsToClear);
     void disc(float x, float y, float radius, uint32_t color);
     void ellipse(float x, float y, float rx, float ry, uint32_t color);
     void polygon(float x, float y, float unit, std::initializer_list<POINT> points, uint32_t color);

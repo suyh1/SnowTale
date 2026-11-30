@@ -7,15 +7,15 @@ namespace {
 constexpr float gravity = 560.f;
 float windowCap(const Settings& cfg) { return std::clamp(cfg.depth / 3.f, 4.f, 10.f); }
 
-// Look for a patch of snow on the ledge. A short pile on a wide window is enough.
+// A broad, nearly full patch warrants a visit even on a much wider window.
 bool needsPlow(const std::vector<float>& depth, float threshold) {
-    int span = std::min(12, int(depth.size()));
+    constexpr int span = 20;
     int full = 0;
     for (int i = 0; i < int(depth.size()); ++i) {
         full += depth[i] >= threshold;
         if (i >= span)
             full -= depth[i - span] >= threshold;
-        if (i + 1 >= span && full * 3 >= span * 2)
+        if (i + 1 >= span && full * 4 >= span * 3)
             return true;
     }
     return false;
@@ -133,6 +133,17 @@ void Scene::surfaces(const std::vector<Ledge>& edges, const std::vector<WindowTo
     std::unordered_map<uintptr_t, Track> nextTracks;
     for (const auto& top : windows)
         nextTracks.emplace(top.id, trackWindow(top, animateChanges));
+    if (themeInfo(activeTheme).drift == Drift::Rain) {
+        for (auto& f : flakes) {
+            if (f.state != DropState::rolling)
+                continue;
+            auto it = nextTracks.find(f.ledge);
+            if (it != nextTracks.end() && it->second.top.state == WindowState::normal) {
+                f.x += it->second.dx;
+                f.y += it->second.dy;
+            }
+        }
+    }
     for (auto& bank : banks) {
         auto track = nextTracks.find(bank.edge.id);
         if (track == nextTracks.end())
@@ -147,8 +158,7 @@ void Scene::surfaces(const std::vector<Ledge>& edges, const std::vector<WindowTo
         auto old = windowTracks.find(plowWindow);
         if (old != windowTracks.end() &&
             (track == nextTracks.end() || track->second.top.state != old->second.top.state)) {
-            truck = -100;
-            plowWindow = 0;
+            finishSweep();
         } else if (track != nextTracks.end())
             truck = std::max(-40.f, truck + track->second.dx);
     }
@@ -239,7 +249,8 @@ void Scene::updatePlow(float dt, const Settings& cfg) {
     if (truck < -50 && time >= nextDepthCheck) {
         nextDepthCheck = time + .5f;
         for (const auto& b : banks) {
-            if (b.edge.id > 1 && cfg.windowSnow && needsPlow(b.depth, windowCap(cfg) * .7f)) {
+            if (b.edge.id > 1 && cfg.windowSnow && b.edge.right - b.edge.left >= 80 &&
+                needsPlow(b.depth, windowCap(cfg) * .85f)) {
                 plowWindow = b.edge.id;
                 int start = b.edge.left;
                 for (const auto& span : banks)
@@ -250,8 +261,8 @@ void Scene::updatePlow(float dt, const Settings& cfg) {
             }
             if (b.edge.id <= 1 && cfg.plow && sinceSweep > 8) {
                 auto full = std::count_if(b.depth.begin(), b.depth.end(),
-                                          [&](float d) { return d > cfg.depth * .8f; });
-                if (size_t(full) > b.depth.size() / 2) {
+                                          [&](float d) { return d >= cfg.depth * .85f; });
+                if (size_t(full) * 5 >= b.depth.size() * 3) {
                     sweep();
                     break;
                 }
@@ -270,8 +281,7 @@ void Scene::updatePlow(float dt, const Settings& cfg) {
                 right = std::max(right, b.edge.right);
             }
         if (left >= right) {
-            truck = -100;
-            plowWindow = 0;
+            finishSweep();
             return;
         }
     }
@@ -288,8 +298,71 @@ void Scene::updatePlow(float dt, const Settings& cfg) {
             d = 0;
         }
     }
-    if (truck > right + 26) {
-        truck = -100;
-        plowWindow = 0;
+    if (truck > right + 26)
+        finishSweep();
+}
+
+void Scene::finishSweep() {
+    truck = -100;
+    plowWindow = 0;
+    sinceSweep = 0;
+    nextDepthCheck = time + 25.f;
+}
+
+void Scene::updateTransient(Flake& f, Landing landing, float dt, float gust, float fall) {
+    f.age += dt;
+    if (f.state == DropState::impact) {
+        if (f.age >= .32f)
+            f = flake(false);
+        return;
     }
+    if (f.state == DropState::rolling) {
+        f.x += f.vx * dt;
+        bool supported = std::any_of(banks.begin(), banks.end(), [&](const Bank& b) {
+            return b.edge.id == f.ledge && b.edge.y == f.y && f.x >= b.edge.left && f.x < b.edge.right;
+        });
+        if (!supported || f.age >= .45f + f.r * .24f) {
+            f.state = DropState::dripping;
+            f.y += 2;
+            f.speed = 28;
+            f.vx *= .22f;
+        }
+        return;
+    }
+    if (f.state == DropState::dripping) {
+        f.speed = std::min(440.f, f.speed + gravity * dt);
+        f.x += f.vx * dt;
+    } else {
+        f.x += (gust + std::sin(time + f.phase) * (landing == Landing::water ? 2.f : 12.f)) * dt;
+        if (f.x < 0) f.x += width;
+        if (f.x >= width) f.x -= width;
+    }
+    float next = f.y + f.speed * (f.state == DropState::dripping ? 1.f : fall) * dt;
+    for (const auto& b : banks) {
+        auto e = b.edge;
+        if (f.x < e.left || f.x >= e.right || f.y > e.y || next < e.y)
+            continue;
+        f.y = float(e.y);
+        f.age = 0;
+        if (landing == Landing::fade || e.id == 0) {
+            f.state = DropState::impact;
+            return;
+        }
+        // Drops arriving at the same stretch of sill join the bead already moving along it.
+        for (auto& bead : flakes) {
+            if (bead.state == DropState::rolling && bead.ledge == e.id && bead.y == f.y && std::abs(bead.x - f.x) < 8) {
+                bead.r = std::min(4.f, std::hypot(bead.r, f.r));
+                f = flake(false);
+                return;
+            }
+        }
+        f.state = DropState::rolling;
+        f.ledge = e.id;
+        float dir = f.x - e.left < e.right - f.x ? -1.f : 1.f;
+        f.vx = dir * (48 + f.r * 13) + gust * .2f;
+        return;
+    }
+    f.y = next;
+    if (f.y > height || f.x < 0 || f.x >= width)
+        f = flake(false);
 }

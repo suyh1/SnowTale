@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.2.1"
 #endif
 #ifndef StageDir
   #define StageDir "..\build-win\stage"
@@ -37,6 +37,7 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\Unofficial\ChineseS
 [Files]
 Source: "{#StageDir}\SnowTale.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\IAccessible2-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs
 
@@ -62,7 +63,7 @@ var
   Files: TArrayOfString;
   I: Integer;
 begin
-  Files := ['SnowTale.exe', 'LICENSE', 'README.md', 'assets\screensaver_bg.jpg',
+  Files := ['SnowTale.exe', 'LICENSE', 'IAccessible2-LICENSE.txt', 'README.md', 'assets\screensaver_bg.jpg',
     'assets\music\We Wish You.mp3', 'assets\music\Jingle Bells.mp3', 'assets\music\Deck the Halls B.mp3',
     'assets\music\Silent Night.mp3', 'assets\music\Dance Of The Sugar Plum Fairies.mp3',
     'assets\music\winter.mid', 'assets\music\spring.mid', 'assets\music\summer.mid', 'assets\music\autumn.mid'];

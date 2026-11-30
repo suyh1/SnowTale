@@ -19,7 +19,7 @@ constexpr Theme themes[] = {
     {L"端午节", L"竞渡龙舟", L"龙舟送粽", S::Summer, M::Boat, D::Leaf, F::DragonBoat, 0xff266854, 0xff68aa73, 0xffffd46e},
     {L"七夕", L"喜鹊", L"双鹊渡星河", S::Summer, M::Magpie, D::Star, F::Birds, 0xff474568, 0xffae93dd, 0xffffcddd},
     {L"中秋节", L"玉兔望月", L"玉兔送桂", S::Autumn, M::MoonRabbit, D::Petal, F::Moon, 0xff6b5064, 0xffeab856, 0xffffe5a6},
-    {L"国庆节", L"团锦结", L"流金灯阵", S::Autumn, M::Knot, D::Spark, F::Lanterns, 0xff993b3a, 0xffee5850, 0xffffd956},
+    {L"国庆节", L"团锦结", L"流金灯阵", S::Autumn, M::Knot, D::Ribbon, F::Lanterns, 0xff993b3a, 0xffee5850, 0xffffd956},
     {L"重阳节", L"重阳山色", L"秋雁登高", S::Autumn, M::Summit, D::Petal, F::Birds, 0xff67556a, 0xffd99d53, 0xffffd785},
     {L"腊八节", L"腊八粥", L"腊月暖灯", S::Winter, M::Bowl, D::Grain, F::Lanterns, 0xff854b49, 0xffc78567, 0xffffdb9f},
     {L"立春", L"新芽", L"春燕报春", S::Spring, M::Sapling, D::Leaf, F::Birds, 0xff467447, 0xff91c465, 0xffe2e99c},

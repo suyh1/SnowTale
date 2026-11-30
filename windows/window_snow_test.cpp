@@ -76,6 +76,13 @@ bool checkWindowSnow() {
     if (*std::max_element(s.banks[1].depth.begin(), s.banks[1].depth.end()) != 8)
         return false;
     s.updatePlow(.03f, cfg);
+    if (s.plowWindow || s.truck >= -50)
+        return false;
+    for (int i = 0; i < 40; ++i)
+        for (int x = 276; x < 308; x += 4)
+            s.settle(float(x), 100, 140, cfg, 1.f, false, 0);
+    s.time += .51f;
+    s.updatePlow(.03f, cfg);
     if (s.plowWindow != id || s.truck > 40)
         return false;
     for (int i = 0; i < 150; ++i) {
@@ -87,6 +94,15 @@ bool checkWindowSnow() {
     for (const auto& b : s.banks)
         if (b.edge.id != id && std::any_of(b.depth.begin(), b.depth.end(), [](float d) { return d != 2; }))
             return false;
+    std::fill(s.banks[1].depth.begin(), s.banks[1].depth.end(), 8.f);
+    s.time = s.nextDepthCheck - .1f;
+    s.updatePlow(.03f, cfg);
+    if (s.truck >= -50)
+        return false;
+    s.time += .2f;
+    s.updatePlow(.03f, cfg);
+    if (s.plowWindow != id)
+        return false;
     cfg.battery = 1;
     s.updateLooseSnow(.03f, 0, cfg);
     show(120, 180);
@@ -96,5 +112,50 @@ bool checkWindowSnow() {
     if (s.loose.size() > 64 ||
         !std::any_of(s.loose.begin(), s.loose.end(), [](const auto& p) { return p.vy < 0; }))
         return false;
-    return true;
+    s.setTheme(ThemeId::Qingming);
+    show(100, 140);
+    if (s.hasSettledSnow() || s.truck >= -50 || !s.loose.empty())
+        return false;
+    s.flakes = {{130, 139, 1, 60, 0}, {132, 139, 1, 60, 0}};
+    auto& bead = s.flakes[0];
+    s.updateTransient(bead, Landing::water, .03f, 0, 1);
+    s.updateTransient(s.flakes[1], Landing::water, .03f, 0, 1);
+    if (bead.state != Scene::DropState::rolling || bead.ledge != id || bead.r <= 1 ||
+        bead.vx >= 0 || s.flakes[1].y >= 0)
+        return false;
+    float oldX = bead.x;
+    show(120, 160);
+    if (bead.x != oldX + 20 || bead.y != 160)
+        return false;
+    bool dripped = false, splashed = false;
+    for (int i = 0; i < 150; ++i) {
+        s.updateTransient(bead, Landing::water, .03f, 0, 1);
+        dripped |= bead.state == Scene::DropState::dripping && bead.y > 160;
+        splashed |= bead.state == Scene::DropState::impact && bead.y == 450;
+        if (bead.y < 0)
+            break;
+    }
+    if (!dripped || !splashed || bead.y >= 0)
+        return false;
+    cfg.flakes = 40;
+    cfg.plow = 1;
+    cfg.plowSeconds = 1;
+    for (auto id : {ThemeId::Qingming, ThemeId::NewYear}) {
+        s.setTheme(id);
+        s.sweep();
+        for (int i = 0; i < 400; ++i) {
+            s.update(.03f, cfg, {-1, -1, false});
+            if (s.hasSettledSnow() || s.truck >= -50)
+                return false;
+        }
+    }
+    Scene::Flake light{160, 159, 1, 60, 0};
+    s.updateTransient(light, Landing::fade, .03f, 0, 1);
+    if (light.state != Scene::DropState::impact || light.y != 160)
+        return false;
+    s.updateTransient(light, Landing::fade, .33f, 0, 1);
+    s.setTheme(ThemeId::NationalDay);
+    s.sweep();
+    return light.y < 0 && s.flakes.empty() && s.truck >= -50 &&
+           s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow();
 }

@@ -9,7 +9,7 @@
 struct Settings {
     int theme = automaticTheme;
     int flakes = 340, size = 100, wind = 0, depth = 24;
-    int windowSnow = 1, taskbarSnow = 1, battery = 0, avoidFullscreen = 1;
+    int windowSnow = 1, taskbarSnow = 1, battery = 0, avoidFullscreen = 1, avoidVideo = 1;
     int balls = 1, lights = 1, palette = 0, trees = 1, pets = 1;
     int plow = 1, plowStyle = 0, plowSeconds = 180, plowSpeed = 100;
     int santa = 1, flightSeconds = 600, idleSeconds = 0;
@@ -48,8 +48,12 @@ public:
 private:
     friend bool checkWindowSnow();
     static constexpr int column = 4;
+    enum class DropState { falling, rolling, dripping, impact };
     struct Flake {
         float x, y, r, speed, phase;
+        DropState state = DropState::falling;
+        uintptr_t ledge = 0;
+        float vx = 0, age = 0;
     };
     struct Bank {
         Ledge edge{};
@@ -70,7 +74,9 @@ private:
     void shed(Bank& bank, const Track& track);
     bool settle(float x, float from, float to, const Settings& cfg, float amount, bool fine, uintptr_t ignore);
     void updateLooseSnow(float dt, float wind, const Settings& cfg);
+    void updateTransient(Flake& f, Landing landing, float dt, float gust, float fall);
     void updatePlow(float dt, const Settings& cfg);
+    void finishSweep();
     struct Body {
         float x, y, vx, vy, r;
         int kind; // -2 snowman, -1 snowball, 0..5 holiday companions

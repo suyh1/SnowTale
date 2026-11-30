@@ -78,7 +78,15 @@ enum class Motif {
     Fan,
     Icicle
 };
-enum class Drift { Petal, Rain, Leaf, Grain, Spark, Star, Snow };
+enum class Drift { Petal, Rain, Leaf, Grain, Spark, Star, Snow, Ribbon };
+enum class Landing { pile, water, fade };
+constexpr Landing landingOf(Drift drift) {
+    if (drift == Drift::Rain)
+        return Landing::water;
+    if (drift == Drift::Spark || drift == Drift::Star)
+        return Landing::fade;
+    return Landing::pile;
+}
 enum class Flight { Lanterns, Kite, Birds, DragonBoat, DancingDragon, Moon, Skiff };
 struct Theme {
     const wchar_t* name;
