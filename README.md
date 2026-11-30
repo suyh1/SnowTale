@@ -1,5 +1,9 @@
 # ❄︎ SnowTale
 
+**Windows 10 / 11 x64**　`win` 为 Windows 常驻分支，采用原生 C++ 和 Win32。请在 Releases 选择 `win64-v` 开头的版本并下载 `win-x64-setup.exe` 结尾的每用户安装器。安装后从开始菜单运行，在任务栏通知区域调节飘雪。[Windows 下载](https://github.com/suyh1/SnowTale/releases?q=win64-v) · [Windows 使用、卸载与构建说明](windows/README.md)
+
+## macOS 版
+
 ![macOS](https://img.shields.io/badge/macOS-13.0%2B-blue?logo=apple)
 ![Architecture](https://img.shields.io/badge/Arch-Universal%20(Apple%20Silicon%20%2B%20Intel)-brightgreen)
 ![Tech](https://img.shields.io/badge/Built%20With-Swift%20%2B%20SpriteKit-orange?logo=swift)

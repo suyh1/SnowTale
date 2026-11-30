@@ -1,0 +1,79 @@
+name: Windows x64
+on:
+  push:
+    branches: [win]
+    tags: ['win64-v*']
+  pull_request:
+    branches: [win]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native x64 application
+        shell: pwsh
+        run: |
+          cmake -S windows -B build-win -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-win --config Release --parallel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install build-win --config Release --prefix build-win/stage
+      - name: Build per-user setup executable
+        shell: pwsh
+        run: |
+          $compilerSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $compilerDir = Join-Path $env:RUNNER_TEMP 'iscc'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $compilerSetup
+          if ((Get-FileHash $compilerSetup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup compiler installer hash mismatch'
+          }
+          $p = Start-Process $compilerSetup -ArgumentList @('/PORTABLE=1','/CURRENTUSER','/VERYSILENT','/NORESTART',('/DIR="{0}"' -f $compilerDir)) -Wait -PassThru -WindowStyle Hidden
+          if ($p.ExitCode) { throw "Inno Setup installation failed: $($p.ExitCode)" }
+          $version = '1.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^win64-v(\d+\.\d+\.\d+)$') { throw 'Expected win64-vMAJOR.MINOR.PATCH' }
+            $version = $Matches[1]
+          }
+          & "$compilerDir\ISCC.exe" "/DAppVersion=$version" windows/SnowTale.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-Item "build-win/dist/SnowTale-$version-win-x64-setup.exe"
+          $hash = (Get-FileHash $installer).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
+      - name: Exercise install, application, upgrade and clean uninstall
+        shell: pwsh
+        run: ./windows/test-installer.ps1 -Installer (Get-Item build-win/dist/*.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SnowTale-win-x64
+          path: build-win/dist/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/win64-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SnowTale-win-x64
+          path: dist
+      - name: Publish tested installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum --check -- *.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "SnowTale for Windows x64 · ${GITHUB_REF_NAME#win64-v}" \
+            --notes "适用于 Windows 10（1607+）和 Windows 11 x64。下载安装程序后，从开始菜单打开 SnowTale。托盘图标提供飘雪、积雪、桌面伙伴、音乐和木屋屏保设置。可从 Windows 设置中卸载。随附 SHA-256 文件用于核对下载。" \
+            ./*.exe ./*.sha256
