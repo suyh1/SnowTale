@@ -1,11 +1,12 @@
 #include "settings_web.hpp"
 #include "media.hpp"
 #include "settings_panel.hpp"
+#include <objbase.h>
+#include <objidl.h>
 #include <WebView2.h>
 #include <cwchar>
 #include <fstream>
 #include <gdiplus.h>
-#include <objidl.h>
 #include <vector>
 #include <wincrypt.h>
 #include <wrl/client.h>

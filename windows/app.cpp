@@ -3,6 +3,7 @@
 #include "media.hpp"
 #include "video.hpp"
 #include <dwmapi.h>
+#include <objbase.h>
 #include <shellapi.h>
 #include <mmsystem.h>
 #include <algorithm>
