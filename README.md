@@ -42,6 +42,6 @@ cmake --install build-win --config Release --prefix build-win/stage
 
 ## 许可与鸣谢
 
-源码采用 [MIT 许可证](LICENSE)。桌面飘雪与积雪互动的灵感来自 [WINTER_IS_COMING](https://github.com/yike-shi/WINTER_IS_COMING)。
+本仓库 fork 自 [zeyu-snowtale/SnowTale](https://github.com/zeyu-snowtale/SnowTale)，源码采用 [MIT 许可证](LICENSE)。桌面飘雪与积雪互动的灵感来自 [WINTER_IS_COMING](https://github.com/yike-shi/WINTER_IS_COMING)。
 
 五首内置圣诞配乐由 Kevin MacLeod 创作，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 分发。完整曲目与署名见 [LICENSE](LICENSE)，Windows 版使用的无障碍接口声明见 [IAccessible2 许可](windows/IAccessible2-LICENSE.txt)。
