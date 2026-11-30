@@ -1,134 +1,47 @@
-# ❄︎ SnowTale
+# SnowTale for Windows
 
-**Windows 10 / 11 x64**　`win` 分支提供国内节日、二十四节气与经典圣诞桌面场景。单击托盘图标，在「桌面主题」里选择端午龙舟、中秋玉兔、清明垂柳等主题，也可让桌面跟随本地日期换季。Windows 安装包以 `win-x64-setup.exe` 结尾。[Windows 下载](https://github.com/suyh1/SnowTale/releases?q=win64-v) · [Windows 使用、卸载与构建说明](windows/README.md)
+SnowTale 让主显示器上的窗沿随节令变化：清明的雨滴沿窗口汇流，端午的龙舟送来粽子，到了圣诞节，雪花会在窗口和任务栏上堆起来。动画层允许鼠标穿透，照常点击桌面、输入文字或拖动窗口即可。
 
-## macOS 版
+## 下载与启动
 
-![macOS](https://img.shields.io/badge/macOS-13.0%2B-blue?logo=apple)
-![Architecture](https://img.shields.io/badge/Arch-Universal%20(Apple%20Silicon%20%2B%20Intel)-brightgreen)
-![Tech](https://img.shields.io/badge/Built%20With-Swift%20%2B%20SpriteKit-orange?logo=swift)
-![License](https://img.shields.io/badge/License-MIT-lightgrey)
+适用于 **Windows 10（1607 及以上）和 Windows 11 的 x64 设备**。在 [Windows 版本下载页](https://github.com/suyh1/SnowTale/releases?q=win64-v) 打开带有 `win64-v` 标签的版本，展开 **Assets**，任选一种发行包。
 
-为你的 Mac 桌面带来一场温暖、可交互、全年无休的冬日圣诞大雪。
+| 发行包 | 使用方式 |
+| --- | --- |
+| 安装版 `SnowTale-<版本>-win-x64-setup.exe` | 双击安装到当前用户账户，无需管理员权限。之后可从开始菜单启动，升级时直接运行新版安装包。 |
+| 便携版 `SnowTale-<版本>-win-x64-portable.zip` | 完整解压，保留 `assets` 文件夹与 `SnowTale.exe` 的相对位置，再双击程序。 |
 
-无需复杂配置——雪花在所有应用与全屏窗口上方轻盈飘落、在窗口顶部与程序坞（Dock）上缓缓堆积；你可以用手滚雪球、堆雪人、抛甩可爱的圣诞桌面伙伴，看圣诞老人乘驯鹿雪橇飞过夜空撒下礼物，再看 4 款不同涂装的铲雪车驶过屏幕将积雪与悬崖边缘清理干净。
+启动后，单击或右击任务栏通知区域的 **SnowTale 图标** 即可打开菜单。找不到图标时，展开时钟旁的隐藏图标。想先看看龙舟，可以依次选择「桌面主题 → 国内节日 → 端午节」，再到「时令装饰与巡游」里点「召唤龙舟送粽」。
 
----
+## 节日、节气与圣诞场景
 
-## ⚠️ 测试说明
+首次使用时，「跟随本地日期」默认开启。遇到节日会优先显示节日场景，平日则沿用最近进入的节气。内置离线历表覆盖 2020–2050 年。你也可以在「桌面主题」里手动选定场景，下次启动时会记住选择。
 
-本项目提供的安装包均在作者设备上测试：MacBook Air M5，macOS 26.5。其他机型 / 系统版本未经过测试，如遇 Bug，请下载源码自行修复，谢谢支持。
+- **国内节日与二十四节气**各有对应的天气、伙伴和巡游。雨滴在窗沿相遇时会汇成水珠滴落，花瓣和落叶则能堆积。用鼠标扫过堆积物可以滚出信物，凑齐三个可合成当季摆件。
+- **圣诞节**可以调节雪量、风向和积雪厚度。缓慢拖动窗口，积雪会跟着走，快速晃动则会把雪甩落。横扫积雪滚出雪球，把三个雪球聚在一起就能堆出雪人。「铲雪车 → 立即出车」可随时清扫。
+- **音乐与屏保**随主题切换。节日和节气有四季小调与山水屏保，圣诞场景有五首圣诞配乐与木屋屏保。也可播放本地 MP3 或 WAV，设置空闲多久后显示屏保。移动鼠标或按键即可回到桌面。
 
----
+## 看视频与日常使用
 
-## ✨ 核心特性
+- 「避开视频画面」默认开启。识别到播放器画面后，动画会避开视频，旁边的网页仍可飘雪。部分自绘播放器可能无法识别。想在全屏播放或游戏时隐藏整个动画层，可开启「全屏应用时隐藏」。
+- 「省电模式」将绘制帧率从约 30 帧/秒降至约 15 帧/秒。「暂停桌面动画」可以暂时收起动画，之后从同一菜单恢复。
+- 「登录时启动」默认关闭，可在托盘菜单开启。使用安装版时，可在 Windows 设置的「应用」中找到 SnowTale 并卸载。
 
-- **三层景深暖夜飘雪**
-  - 柔光圆雪粒与六角冰晶雪花混飞，带高空透视缩放与落地暖金微闪。
-  - 下雪强度（`40` ~ `950`）、雪花大小、左右风向、积雪厚度均可实时调节。
-- **真实物理积雪与多窗口交互**
-  - 自动贴合应用窗口顶部、程序坞（Dock）以及桌面最底部（含 Dock 底部物理缝隙），**无需授予辅助功能权限**即可精准定位 Dock 外轮廓，并对 macOS 13–15 磨砂 Dock 与 macOS 26 液态玻璃（Liquid Glass）圆角分别适配。
-  - 鼠标横向划过积雪即可滚出雪球，长按拖拽抛起；**三颗雪球叠放即可自动合成戴胡萝卜鼻子与红围巾的小雪人**。
-  - 雪球与完整雪人可以从上层窗口滑落并安稳掉落在下方窗口上；跌落至地面或从高处重重砸落 Dock 时会逼真碎裂成散雪。
-  - 快速拖动窗口会将顶部积雪与摆件震飞散落。
-- **6 位圣诞桌面伙伴（Desktop Pets）**
-  - 小狗、企鹅、麋鹿、姜饼人、北极熊、小精灵——自由增减数量（每位 0–3 只）。
-  - 支持 Q 弹果冻拖拽、高抛自动撑开降落伞、90° 吸附在窗口侧壁攀爬、圣诞蝴蝶结云梯以及发射雪球大炮互动。
-- **4 款涂装铲雪车与液态玻璃遮挡**
-  - 提供经典黄、圣诞红、姜饼糖、冰晶雪 4 种涂装，可调速度与定时（1 / 3 / 5 / 10 分钟）或积雪满载自动出车。
-  - 底部铲雪车经过 Dock 后方时呈现穿透玻璃的朦胧磨砂质感，轮底在 Dock 与屏幕底边缝隙间依然清晰可见；驶出窗口或 Dock 边缘时会立即伴随瀑布级散雪俯冲坠落。
-- **驯鹿雪橇、圣诞树、彩灯与壁炉屏保**
-  - 顶部桌面与窗口顶边可悬挂 4 种配色的呼吸闪烁圣诞彩灯串。
-  - Dock 两侧 / 屏幕底部可摆放会随礼物越挂越多而长大的圣诞树，挂满后华丽抖落礼盒。
-  - 高空飞过的圣诞老人与 4 只驯鹿雪橇伴随钟琴与雪橇金铃和弦音效，沿途抛撒圣诞礼物。
-  - 内置**圣诞八音盒**（5 首正版 CC-BY 4.0 原声圣诞曲目，支持导入本地 MP3 / M4A / WAV）与**温馨圣诞木屋实景屏保**。
+## 从源码运行
 
----
+安装 Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载、Windows SDK 和 CMake，在仓库根目录打开 PowerShell，执行以下命令。安装步骤会把程序、音乐和屏保素材放到同一目录。
 
-## 📦 下载与安装
-
-### 方式一：直接下载 DMG 安装包（推荐）
-
-适用系统：**macOS 13.0 (Ventura) 及以上**（原生支持 **Apple Silicon M 系列**与 **Intel Mac** 通用二进制）。
-
-1. 前往仓库右侧 **Releases** 下载最新的 `SnowTale.dmg`（或使用本仓库根目录中的 `SnowTale.dmg`）。
-2. 双击打开 `SnowTale.dmg`，将左侧 **`SnowTale.app`** 拖入右侧 **`Applications（应用程序）`** 文件夹。
-
-> **首次打开安全提示说明（因个人开源应用未支付苹果开发者公证年费）：**
-> - 若双击时系统提示“无法验证开发者”或“无法打开”，请**右键点击 `SnowTale` → 选择「打开」**；
-> - 若在较新 macOS 上仍被拦截，请前往 **系统设置 → 隐私与安全性**，滑到底部点击 **「仍要打开」**；
-> - 也可直接在终端执行以下命令移除隔离属性后正常打开：
->   ```sh
->   xattr -cr /Applications/SnowTale.app && open /Applications/SnowTale.app
->   ```
-
-### 方式二：从源码编译构建
-
-需要先安装 Apple 官方命令行工具（`xcode-select --install`）：
-
-```sh
-# 1. 编译 Apple Silicon + Intel 通用 SnowTale.app（最低支持 macOS 13.0）到 ~/Applications
-zsh make-app.sh
-
-# 2. 打包为带安装引导背景与 Gatekeeper 提示卡的 SnowTale.dmg
-bash make-dmg.sh
-
-# 或者仅在本地快速编译并直接运行测试
-zsh build.sh
+```powershell
+cmake -S windows -B build-win -G "Visual Studio 17 2022" -A x64
+cmake --build build-win --config Release
+cmake --install build-win --config Release --prefix build-win/stage
+.\build-win\stage\SnowTale.exe
 ```
 
----
+自检命令、安装器打包步骤和卸载清理范围见 [Windows 详细说明](windows/README.md)。
 
-## 🕹️ 使用说明
+## 许可与鸣谢
 
-运行后屏幕右上角菜单栏会出现常驻雪花图标 **`❄︎`**：
+源码采用 [MIT 许可证](LICENSE)。桌面飘雪与积雪互动的灵感来自 [WINTER_IS_COMING](https://github.com/yike-shi/WINTER_IS_COMING)。
 
-- **点击 `❄︎` 图标**：打开不抢前台焦点的悬浮控制面板（可随时调节天气、雪球、铲雪车、彩灯、圣诞树、桌面伙伴、音乐与屏保，点击面板外任意位置或再按 `Esc` 收起）。
-- **开机自启**：面板底部一键开关，通过用户级 LaunchAgent 实现免签名稳定开机自启。
-- **全屏避让 / 省电模式**：支持自动检测全屏视频隐藏覆盖层，也可开启省电模式降低帧率。
-- **完全离线、零隐私采集**：整套应用无任何联网请求或遥测代码。
-
----
-
-## 📁 目录结构
-
-```text
-.
-├── Sources/
-│   ├── main.swift               # 单实例进程锁与 App 入口
-│   ├── ConfigAndStats.swift     # 全局可调参数、统计数据、零权限 Dock 轨迹追踪
-│   ├── Audio.swift              # 铃声合成器与内置/本地圣诞八音盒播放器
-│   ├── SnowPhysics.swift        # 雪花/雪球/雪堆高度图与程序化纹理生成
-│   ├── SnowScene.swift          # 核心 SpriteKit 物理循环、窗口与 Dock 碰撞、雪球/雪人逻辑
-│   ├── SnowScene+Festive.swift  # 彩灯串、流星、圣诞树、4 款铲雪车、圣诞老人与驯鹿雪橇
-│   ├── SnowScene+Buddies.swift  # 6 位圣诞桌面伙伴 AI、果冻拖拽、降落伞与雪球大炮
-│   ├── Screensaver.swift        # 透明穿透全屏窗口、设置面板壳体与木屋实景屏保
-│   ├── PanelUI.swift            # 深色磨砂 Bento 卡片、自定义滑块与开关控件
-│   └── AppDelegate.swift        # 菜单栏控制中心、UI 状态同步与开机自启管理
-├── assets/
-│   ├── AppIcon.icns             # 应用图标
-│   ├── screensaver_bg.jpg       # 圣诞木屋屏保背景摄影图
-│   └── music/                   # 5 首 CC-BY 4.0 内置圣诞原声 MP3
-├── bin/cli.js                   # Node CLI 启动与缓存编译入口
-├── build.sh                     # 源码快速编译运行脚本
-├── make-app.sh                  # Universal (arm64 + x86_64, macOS 13.0+) .app 构建脚本
-├── make-dmg.sh                  # DMG 安装包生成脚本（含高分引导背景与 Finder 布局）
-├── package.json
-├── LICENSE
-└── README.md
-```
-
----
-
-## 📜 开源协议与鸣谢
-
-- 本项目基于 [MIT License](LICENSE) 开源。
-- 桌面飘雪创意与基础物理灵感源自开源项目 [yike-shi/WINTER_IS_COMING](https://github.com/yike-shi/WINTER_IS_COMING)。
-- 内置 5 首圣诞原声曲目（*We Wish You a Merry Christmas*、*Jingle Bells*、*Deck the Halls B*、*Silent Night*、*Dance of the Sugar Plum Fairies*）由 **Kevin MacLeod** ([incompetech.com](https://incompetech.com/)) 创作，基于 **Creative Commons: By Attribution 4.0 (CC BY 4.0)** 许可免费使用。
-
-## ☕ 打赏
-
-如果 SnowTale 对你有帮助，欢迎请作者喝杯咖啡：
-
-<img src="assets/donate-alipay.jpg" width="300" alt="支付宝打赏码">
-
+五首内置圣诞配乐由 Kevin MacLeod 创作，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 分发。完整曲目与署名见 [LICENSE](LICENSE)，Windows 版使用的无障碍接口声明见 [IAccessible2 许可](windows/IAccessible2-LICENSE.txt)。
