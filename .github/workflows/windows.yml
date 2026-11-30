@@ -25,7 +25,7 @@ jobs:
           cmake --build build-win --config Release --parallel
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --install build-win --config Release --prefix build-win/stage
-      - name: Build per-user setup executable
+      - name: Package installer and portable build
         shell: pwsh
         run: |
           $compilerSetup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
@@ -36,7 +36,7 @@ jobs:
           }
           $p = Start-Process $compilerSetup -ArgumentList @('/PORTABLE=1','/CURRENTUSER','/VERYSILENT','/NORESTART',('/DIR="{0}"' -f $compilerDir)) -Wait -PassThru -WindowStyle Hidden
           if ($p.ExitCode) { throw "Inno Setup installation failed: $($p.ExitCode)" }
-          $version = '1.0.0'
+          $version = '1.1.1'
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^win64-v(\d+\.\d+\.\d+)$') { throw 'Expected win64-vMAJOR.MINOR.PATCH' }
             $version = $Matches[1]
@@ -44,8 +44,16 @@ jobs:
           & "$compilerDir\ISCC.exe" "/DAppVersion=$version" windows/SnowTale.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Get-Item "build-win/dist/SnowTale-$version-win-x64-setup.exe"
-          $hash = (Get-FileHash $installer).Hash.ToLowerInvariant()
-          "$hash  $($installer.Name)" | Set-Content "$($installer.FullName).sha256" -Encoding ascii
+          $portable = "build-win/dist/SnowTale-$version-win-x64-portable.zip"
+          Compress-Archive -Path 'build-win/stage/*' -DestinationPath $portable -CompressionLevel Optimal
+          $unpacked = Join-Path $env:RUNNER_TEMP 'snowtale-portable'
+          Expand-Archive -LiteralPath $portable -DestinationPath $unpacked
+          $p = Start-Process (Join-Path $unpacked 'SnowTale.exe') --self-test -WindowStyle Hidden -Wait -PassThru
+          if ($p.ExitCode) { throw "Portable self-test failed: $($p.ExitCode)" }
+          foreach ($file in @($installer, (Get-Item $portable))) {
+            $hash = (Get-FileHash $file).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)" | Set-Content "$($file.FullName).sha256" -Encoding ascii
+          }
       - name: Exercise install, application, upgrade and clean uninstall
         shell: pwsh
         run: ./windows/test-installer.ps1 -Installer (Get-Item build-win/dist/*.exe).FullName
@@ -66,7 +74,7 @@ jobs:
         with:
           name: SnowTale-win-x64
           path: dist
-      - name: Publish tested installer
+      - name: Publish verified Windows packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -75,5 +83,5 @@ jobs:
           sha256sum --check -- *.sha256
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
             --title "SnowTale for Windows x64 · ${GITHUB_REF_NAME#win64-v}" \
-            --notes "适用于 Windows 10（1607+）和 Windows 11 x64。下载安装程序后，从开始菜单打开 SnowTale。托盘图标提供飘雪、积雪、桌面伙伴、音乐和木屋屏保设置。可从 Windows 设置中卸载。随附 SHA-256 文件用于核对下载。" \
-            ./*.exe ./*.sha256
+            --notes "适用于 Windows 10（1607+）和 Windows 11 x64。托盘提供国内节日、二十四节气和圣诞节共 39 套桌面主题，支持跟随日期切换。移动、抖动、最小化和最大化窗口时，窗沿积雪会随之滑落或扬起，积雪达到阈值后铲雪车会自动清扫。可下载安装程序，或解压便携包后直接运行 SnowTale.exe。两种下载均附 SHA-256 校验文件。" \
+            ./*.exe ./*.zip ./*.sha256

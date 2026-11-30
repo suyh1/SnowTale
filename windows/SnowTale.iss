@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.1"
 #endif
 #ifndef StageDir
   #define StageDir "..\build-win\stage"
@@ -64,7 +64,8 @@ var
 begin
   Files := ['SnowTale.exe', 'LICENSE', 'README.md', 'assets\screensaver_bg.jpg',
     'assets\music\We Wish You.mp3', 'assets\music\Jingle Bells.mp3', 'assets\music\Deck the Halls B.mp3',
-    'assets\music\Silent Night.mp3', 'assets\music\Dance Of The Sugar Plum Fairies.mp3'];
+    'assets\music\Silent Night.mp3', 'assets\music\Dance Of The Sugar Plum Fairies.mp3',
+    'assets\music\winter.mid', 'assets\music\spring.mid', 'assets\music\summer.mid', 'assets\music\autumn.mid'];
   for I := 0 to GetArrayLength(Files) - 1 do begin
     Result := AddBackslash(ExpandConstant('{app}')) + Files[I];
     if FileExists(Result) or DirExists(Result) then Exit;

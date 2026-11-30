@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <initializer_list>
 
 // A reusable, top-down premultiplied BGRA surface for the desktop compositor.
 class Canvas {
@@ -12,10 +13,13 @@ public:
     bool resize(int width, int height, float dpiScale);
     void clear();
     void disc(float x, float y, float radius, uint32_t color);
+    void ellipse(float x, float y, float rx, float ry, uint32_t color);
+    void polygon(float x, float y, float unit, std::initializer_list<POINT> points, uint32_t color);
     void rect(float x, float y, float w, float h, uint32_t color);
     void line(float x, float y, float endX, float endY, float thickness, uint32_t color);
     void triangle(float x, float y, float halfWidth, float height, uint32_t color);
     bool present(HWND window, POINT origin);
+    void composite(HDC target, int x, int y) const;
     bool hasVisiblePixels() const;
 
 private:

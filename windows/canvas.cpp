@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <array>
 
 Canvas::~Canvas() { release(); }
 void Canvas::release() {
@@ -73,6 +74,51 @@ void Canvas::disc(float cx, float cy, float r, uint32_t color) {
         }
     }
 }
+void Canvas::ellipse(float x, float y, float rx, float ry, uint32_t color) {
+    x *= scale;
+    y *= scale;
+    rx *= scale;
+    ry *= scale;
+    if (rx <= 0 || ry <= 0)
+        return;
+    for (int row = std::max(0, int(std::floor(y - ry))); row < std::min(height, int(std::ceil(y + ry)));
+         ++row) {
+        float v = (row + .5f - y) / ry;
+        float span = rx * std::sqrt(std::max(0.f, 1 - v * v));
+        for (int col = std::max(0, int(std::floor(x - span)));
+             col < std::min(width, int(std::ceil(x + span))); ++col) {
+            float coverage = std::min({1.f, col + 1 - (x - span), x + span - col});
+            pixel(col, row, color, unsigned((color >> 24) * coverage));
+        }
+    }
+}
+void Canvas::polygon(float x, float y, float unit, std::initializer_list<POINT> points, uint32_t color) {
+    std::array<float, 16> hits;
+    if (points.size() < 3 || points.size() > hits.size() || unit <= 0)
+        return;
+    x *= scale;
+    y *= scale;
+    unit *= scale;
+    auto bounds =
+        std::minmax_element(points.begin(), points.end(), [](POINT a, POINT b) { return a.y < b.y; });
+    int top = std::max(0, int(std::ceil(y + bounds.first->y * unit - .5f)));
+    int bottom = std::min(height, int(std::ceil(y + bounds.second->y * unit - .5f)));
+    for (int row = top; row < bottom; ++row) {
+        float scan = (row + .5f - y) / unit;
+        int n = 0;
+        POINT prev = *(points.end() - 1);
+        for (POINT p : points) {
+            if ((prev.y > scan) != (p.y > scan))
+                hits[n++] = x + unit * (prev.x + (scan - prev.y) * (p.x - prev.x) / (p.y - prev.y));
+            prev = p;
+        }
+        std::sort(hits.begin(), hits.begin() + n);
+        for (int i = 1; i < n; i += 2)
+            for (int col = std::max(0, int(std::ceil(hits[i - 1] - .5f)));
+                 col < std::min(width, int(std::ceil(hits[i] - .5f))); ++col)
+                pixel(col, row, color, color >> 24);
+    }
+}
 void Canvas::rect(float x, float y, float w, float h, uint32_t color) {
     int x0 = std::max(0, int(std::round(x * scale))), x1 = std::min(width, int(std::round((x + w) * scale)));
     int y0 = std::max(0, int(std::round(y * scale))), y1 = std::min(height, int(std::round((y + h) * scale)));
@@ -94,6 +140,10 @@ void Canvas::triangle(float x, float y, float halfWidth, float h, uint32_t color
         float span = halfWidth * (i + 0.5f) / rows;
         rect(x - span, y + i / scale, 2 * span, 1 / scale, color);
     }
+}
+void Canvas::composite(HDC target, int x, int y) const {
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    AlphaBlend(target, x, y, width, height, dc, 0, 0, width, height, blend);
 }
 bool Canvas::present(HWND window, POINT origin) {
     POINT source{};

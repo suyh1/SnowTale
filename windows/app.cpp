@@ -25,13 +25,20 @@ constexpr wchar_t runValue[] = L"SnowTale.Win64";
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr UINT_PTR animationTimer = 1, monitorTimer = 2;
 using Clock = std::chrono::steady_clock;
+// Out-of-context WinEvents are delivered on the thread that installed the hooks.
+thread_local bool layoutDirty = false;
+void CALLBACK windowChanged(HWINEVENTHOOK, DWORD, HWND w, LONG object, LONG child, DWORD, DWORD) {
+    if (w && object == OBJID_WINDOW && child == CHILDID_SELF && GetAncestor(w, GA_ROOT) == w)
+        layoutDirty = true;
+}
 
 struct Field {
     const wchar_t* key;
     int Settings::* value;
     int min, max;
 };
-constexpr Field fields[] = {{L"Flakes", &Settings::flakes, 40, 950},
+constexpr Field fields[] = {{L"Theme", &Settings::theme, automaticTheme, int(ThemeId::Count) - 1},
+                            {L"Flakes", &Settings::flakes, 40, 950},
                             {L"Size", &Settings::size, 55, 165},
                             {L"Wind", &Settings::wind, -100, 100},
                             {L"Depth", &Settings::depth, 10, 48},
@@ -69,6 +76,9 @@ void settingsIO(Settings& s, bool write) {
                 value = std::clamp(saved, low, high);
         }
     };
+    if (!write &&
+        RegGetValueW(key, nullptr, L"Flakes", RRF_RT_REG_DWORD, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+        s.theme = int(ThemeId::Christmas); // Users upgrading from the snow-only version.
     for (auto f : fields)
         field(f.key, s.*f.value, f.min, f.max);
     for (size_t i = 0; i < s.counts.size(); ++i)
@@ -115,6 +125,8 @@ bool fullscreen(RECT screen) {
     GetWindowThreadProcessId(w, &pid);
     if (pid == GetCurrentProcessId())
         return false;
+    if (IsZoomed(w) && (GetWindowLongPtrW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION)
+        return false;
     RECT r{};
     if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))))
         GetWindowRect(w, &r);
@@ -127,14 +139,21 @@ struct DesktopScan {
     const Settings& cfg;
     std::vector<RECT> above;
     std::vector<Ledge> edges;
+    std::vector<WindowTop> windows;
     static BOOL CALLBACK visit(HWND w, LPARAM param) {
         auto& scan = *reinterpret_cast<DesktopScan*>(param);
-        if (!IsWindowVisible(w) || IsIconic(w) || isDesktop(w))
+        if (!IsWindowVisible(w) || isDesktop(w))
             return TRUE;
         DWORD pid = 0, cloaked = 0;
         GetWindowThreadProcessId(w, &pid);
         if (pid == GetCurrentProcessId())
             return TRUE;
+        uintptr_t id = reinterpret_cast<uintptr_t>(w);
+        if (IsIconic(w)) {
+            if (scan.cfg.windowSnow)
+                scan.windows.push_back({id, 0, 0, 0, WindowState::minimized});
+            return TRUE;
+        }
         DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
         if (cloaked)
             return TRUE;
@@ -145,11 +164,16 @@ struct DesktopScan {
         if (!taskbar && (style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)))
             return TRUE;
         RECT r{}, visible{};
-        if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))))
-            GetWindowRect(w, &r);
+        if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) && !GetWindowRect(w, &r))
+            return TRUE;
         if (!IntersectRect(&visible, &r, &scan.screen))
             return TRUE;
         bool collect = taskbar ? scan.cfg.taskbarSnow != 0 : scan.cfg.windowSnow != 0;
+        int top = int((r.top - scan.screen.top) / scan.scale);
+        if (collect && !taskbar)
+            scan.windows.push_back({id, int((r.left - scan.screen.left) / scan.scale),
+                                    int((r.right - scan.screen.left) / scan.scale), top,
+                                    IsZoomed(w) ? WindowState::maximized : WindowState::normal});
         if (collect && r.top > scan.screen.top + 2 && r.top < scan.screen.bottom - 2 &&
             visible.right - visible.left > 32) {
             std::vector<RECT> spans{{visible.left, r.top, visible.right, r.top + 1}};
@@ -172,10 +196,10 @@ struct DesktopScan {
                     break;
             }
             for (auto span : spans)
-                scan.edges.push_back({taskbar ? 1 : reinterpret_cast<uintptr_t>(w),
+                scan.edges.push_back({taskbar ? 1 : id,
                                       int((span.left - scan.screen.left) / scan.scale),
                                       int((span.right - scan.screen.left) / scan.scale),
-                                      int((r.top - scan.screen.top) / scan.scale)});
+                                      top});
         }
         scan.above.push_back(visible);
         return TRUE;
@@ -230,9 +254,11 @@ private:
     bool display();
     void tray(bool add);
     void monitor();
+    void scanDesktop();
     void animate();
     void menu();
     void openCabin();
+    void refreshTheme();
     HWND window = nullptr, cabin = nullptr;
     HINSTANCE instance = nullptr;
     UINT taskbarCreated = 0;
@@ -275,7 +301,7 @@ void App::tray(bool add) {
     data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     data.uCallbackMessage = trayMessage;
     data.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
-    wcscpy_s(data.szTip, L"SnowTale · 桌面飘雪");
+    wcscpy_s(data.szTip, (std::wstring(L"SnowTale · ") + themeInfo(scene.theme()).name).c_str());
     hasTray = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
     if (hasTray) {
         data.uVersion = NOTIFYICON_VERSION_4;
@@ -285,7 +311,7 @@ void App::tray(bool add) {
 void App::openCabin() {
     if (cabin)
         return;
-    cabin = showCabin(instance, screen);
+    cabin = showCabin(instance, screen, scene.theme());
     if (!cabin)
         return;
     LASTINPUTINFO input{sizeof(input)};
@@ -293,7 +319,39 @@ void App::openCabin() {
     saverInput = input.dwTime;
     SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
 }
+void App::refreshTheme() {
+    ThemeId next;
+    if (cfg.theme == automaticTheme) {
+        SYSTEMTIME date{};
+        GetLocalTime(&date);
+        next = calendarTheme(date.wYear, date.wMonth, date.wDay);
+    } else
+        next = static_cast<ThemeId>(cfg.theme);
+    if (scene.theme() == next)
+        return;
+    scene.setTheme(next);
+    music.setTheme(window, next);
+    if (cabin)
+        refreshCabin(cabin, next);
+    if (hasTray) {
+        NOTIFYICONDATAW data{sizeof(data)};
+        data.hWnd = window;
+        data.uID = 1;
+        data.uFlags = NIF_TIP | NIF_SHOWTIP;
+        wcscpy_s(data.szTip, (std::wstring(L"SnowTale · ") + themeInfo(next).name).c_str());
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+void App::scanDesktop() {
+    layoutDirty = false;
+    DesktopScan scan{screen, scale, cfg, {}, {}, {}};
+    if (!cabin && (cfg.windowSnow || cfg.taskbarSnow))
+        EnumWindows(DesktopScan::visit, reinterpret_cast<LPARAM>(&scan));
+    scene.surfaces(scan.edges, scan.windows, animating);
+}
 void App::monitor() {
+    if (!inMenu)
+        refreshTheme();
     if (!hasTray)
         tray(true);
     LASTINPUTINFO input{sizeof(input)};
@@ -306,12 +364,8 @@ void App::monitor() {
             openCabin();
     }
     bool visible = cabin || (!paused && (!cfg.avoidFullscreen || !fullscreen(screen)));
-    if (visible) {
-        DesktopScan scan{screen, scale, cfg, {}, {}};
-        if (!cabin && (cfg.windowSnow || cfg.taskbarSnow))
-            EnumWindows(DesktopScan::visit, reinterpret_cast<LPARAM>(&scan));
-        scene.surfaces(scan.edges);
-    }
+    if (visible)
+        scanDesktop();
     if (visible == animating)
         return;
     animating = visible;
@@ -326,6 +380,8 @@ void App::monitor() {
     }
 }
 void App::animate() {
+    if (layoutDirty && !cabin && (cfg.windowSnow || cfg.taskbarSnow))
+        scanDesktop();
     auto now = Clock::now();
     float dt = std::chrono::duration<float>(now - last).count();
     last = now;
@@ -344,52 +400,78 @@ void App::menu() {
     inMenu = true;
     Menu m;
     auto root = m.root;
-    m.item(root, paused ? L"继续飘雪" : L"暂停飘雪", [&] { paused = !paused; });
-    auto weather = m.submenu(root, L"天气与积雪");
-    m.choices(weather, L"雪量", cfg.flakes,
-              {{40, L"微雪 · 40"},
-               {180, L"小雪 · 180"},
-               {340, L"中雪 · 340"},
-               {600, L"大雪 · 600"},
-               {950, L"暴雪 · 950"}});
-    m.choices(weather, L"雪花大小", cfg.size, {{55, L"小"}, {100, L"标准"}, {165, L"大"}});
+    const auto& t = themeInfo(scene.theme());
+    bool classic = scene.theme() == ThemeId::Christmas;
+    auto themeMenu = m.submenu(root, (std::wstring(L"桌面主题 · ") + t.name).c_str());
+    auto choice = [&](HMENU group, ThemeId id) {
+        m.item(group, themeInfo(id).name, [this, id] { cfg.theme = int(id); }, cfg.theme == int(id));
+    };
+    m.item(themeMenu, L"跟随本地日期", [&] { cfg.theme = automaticTheme; }, cfg.theme == automaticTheme);
+    auto festivals = m.submenu(themeMenu, L"国内节日");
+    for (int i = int(ThemeId::NewYear); i <= int(ThemeId::Laba); ++i) {
+        choice(festivals, ThemeId(i));
+        if (i == int(ThemeId::ArborDay))
+            choice(festivals, ThemeId::Qingming);
+    }
+    auto terms = m.submenu(themeMenu, L"二十四节气");
+    const wchar_t* seasons[] = {L"春季", L"夏季", L"秋季", L"冬季"};
+    for (int s = 0; s < 4; ++s) {
+        auto group = m.submenu(terms, seasons[s]);
+        for (int j = 0; j < 6; ++j)
+            choice(group, ThemeId(int(ThemeId::SpringBegins) + 6 * s + j));
+    }
+    choice(themeMenu, ThemeId::Christmas);
+    m.item(root, paused ? L"继续桌面动画" : L"暂停桌面动画", [&] { paused = !paused; });
+    auto weather = m.submenu(root, classic ? L"天气与积雪" : L"飘落与堆积");
+    m.choices(weather, classic ? L"雪量" : L"飘落数量", cfg.flakes,
+              {{40, L"稀疏 · 40"},
+               {180, L"轻盈 · 180"},
+               {340, L"适中 · 340"},
+               {600, L"浓密 · 600"},
+               {950, L"满天 · 950"}});
+    m.choices(weather, classic ? L"雪花大小" : L"飘落物大小", cfg.size,
+              {{55, L"小"}, {100, L"标准"}, {165, L"大"}});
     m.choices(weather, L"风向", cfg.wind, {{-100, L"向左"}, {0, L"自然"}, {100, L"向右"}});
-    m.choices(weather, L"积雪厚度", cfg.depth, {{10, L"薄"}, {24, L"标准"}, {48, L"厚"}});
-    m.toggle(weather, L"窗口顶部积雪", cfg.windowSnow);
-    m.toggle(weather, L"任务栏顶部积雪", cfg.taskbarSnow);
-    m.item(weather, L"漫天飞雪", [&] { scene.burst(); });
-    auto toys = m.submenu(root, L"雪球与伙伴");
-    m.toggle(toys, L"雪球互动", cfg.balls);
-    m.item(toys, L"堆个雪人", [&] {
+    m.choices(weather, classic ? L"积雪厚度" : L"堆积厚度", cfg.depth,
+              {{10, L"薄"}, {24, L"标准"}, {48, L"厚"}});
+    m.toggle(weather, classic ? L"窗口顶部积雪" : L"沿窗口堆积", cfg.windowSnow);
+    m.toggle(weather, classic ? L"任务栏顶部积雪" : L"沿任务栏堆积", cfg.taskbarSnow);
+    m.item(weather, classic ? L"漫天飞雪" : L"洒满桌面", [&] { scene.burst(); });
+    auto toys = m.submenu(root, classic ? L"雪球与伙伴" : L"信物与伙伴");
+    m.toggle(toys, classic ? L"雪球互动" : L"滚动与抛掷信物", cfg.balls);
+    m.item(toys, classic ? L"堆个雪人" : (std::wstring(L"摆一个") + t.ornament).c_str(), [&] {
         cfg.balls = 1;
         scene.snowman();
     });
     m.toggle(toys, L"显示桌面伙伴", cfg.pets);
     const wchar_t* pets[] = {L"小狗", L"企鹅", L"麋鹿", L"姜饼人", L"北极熊", L"小精灵"};
+    const wchar_t* seasonalPets[] = {L"白兔", L"春燕", L"熊猫", L"锦鲤", L"狸花猫", L"喜鹊"};
     for (int i = 0; i < 6; ++i)
-        m.choices(toys, pets[i], cfg.counts[i], {{0, L"无"}, {1, L"1 只"}, {2, L"2 只"}, {3, L"3 只"}});
-    auto plow = m.submenu(root, L"铲雪车");
+        m.choices(toys, classic ? pets[i] : seasonalPets[i], cfg.counts[i],
+                  {{0, L"无"}, {1, L"1 只"}, {2, L"2 只"}, {3, L"3 只"}});
+    auto plow = m.submenu(root, classic ? L"铲雪车" : L"清扫花车");
     m.item(plow, L"立即出车", [&] { scene.sweep(); });
     m.toggle(plow, L"定时出车", cfg.plow);
     m.choices(plow, L"出车间隔", cfg.plowSeconds,
               {{60, L"1 分钟"}, {180, L"3 分钟"}, {300, L"5 分钟"}, {600, L"10 分钟"}});
-    m.choices(plow, L"车身涂装", cfg.plowStyle,
-              {{0, L"经典黄"}, {1, L"圣诞红"}, {2, L"姜饼糖"}, {3, L"冰晶雪"}});
+    m.choices(plow, L"车身涂装", cfg.plowStyle, {{0, L"经典黄"}, {1, L"朱红"}, {2, L"栗棕"}, {3, L"冰蓝"}});
     m.choices(plow, L"行驶速度", cfg.plowSpeed, {{50, L"慢"}, {100, L"标准"}, {220, L"快"}});
-    auto holiday = m.submenu(root, L"圣诞装饰");
-    m.toggle(holiday, L"彩灯串", cfg.lights);
-    m.toggle(holiday, L"圣诞树", cfg.trees);
+    auto holiday = m.submenu(root, classic ? L"圣诞装饰" : L"时令装饰与巡游");
+    m.toggle(holiday, classic ? L"彩灯串" : L"窗沿挂饰", cfg.lights);
+    m.toggle(holiday, t.ornament, cfg.trees);
     m.choices(holiday, L"彩灯配色", cfg.palette, {{0, L"经典"}, {1, L"暖光"}, {2, L"冰晶"}, {3, L"糖果"}});
-    m.toggle(holiday, L"定时飞过的圣诞雪橇", cfg.santa);
-    m.choices(holiday, L"雪橇间隔", cfg.flightSeconds,
+    m.toggle(holiday, classic ? L"定时飞过的圣诞雪橇" : L"定时巡游", cfg.santa);
+    m.choices(holiday, classic ? L"雪橇间隔" : L"巡游间隔", cfg.flightSeconds,
               {{60, L"1 分钟"}, {300, L"5 分钟"}, {600, L"10 分钟"}, {900, L"15 分钟"}});
-    m.item(holiday, L"召唤圣诞老人", [&] { scene.fly(); });
-    auto media = m.submenu(root, L"音乐与木屋屏保");
-    m.item(media, music.playing() ? L"停止播放" : L"播放圣诞音乐", [&] { music.toggle(window); });
+    m.item(holiday, classic ? L"召唤圣诞老人" : (std::wstring(L"召唤") + t.procession).c_str(),
+           [&] { scene.fly(); });
+    auto media = m.submenu(root, classic ? L"音乐与木屋屏保" : L"音乐与山水屏保");
+    m.item(media, music.playing() ? L"停止播放" : (classic ? L"播放圣诞音乐" : L"播放四时小调"),
+           [&] { music.toggle(window); });
     m.item(media, L"下一首", [&] { music.next(window); });
     m.item(media, L"打开本地音乐…", [&] { music.import(window); });
-    m.item(media, L"显示木屋屏保", [&] { openCabin(); });
-    m.choices(media, L"空闲时显示木屋", cfg.idleSeconds,
+    m.item(media, classic ? L"显示木屋屏保" : L"显示时令山水屏保", [&] { openCabin(); });
+    m.choices(media, L"空闲时显示屏保", cfg.idleSeconds,
               {{0, L"仅手动"}, {30, L"30 秒"}, {60, L"1 分钟"}, {180, L"3 分钟"}, {600, L"10 分钟"}});
     AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
     m.toggle(root, L"全屏应用时隐藏", cfg.avoidFullscreen);
@@ -482,6 +564,11 @@ int App::run(HINSTANCE module) {
         L"SnowTale", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, this);
     if (!window || !display())
         return 2;
+    DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    auto locationHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE,
+                                        nullptr, windowChanged, 0, 0, flags);
+    auto minimizeHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND,
+                                        nullptr, windowChanged, 0, 0, flags);
     monitor();
     SetTimer(window, monitorTimer, 500, nullptr);
     MSG msg{};
@@ -490,6 +577,10 @@ int App::run(HINSTANCE module) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (minimizeHook)
+        UnhookWinEvent(minimizeHook);
+    if (locationHook)
+        UnhookWinEvent(locationHook);
     return result < 0 ? 3 : 0;
 }
 int closeInstalledCopy() {
@@ -515,6 +606,8 @@ int closeInstalledCopy() {
     return status;
 }
 int selfTest() {
+    if (!checkWindowSnow())
+        return 17;
     if (!checkMedia())
         return 10;
     Canvas buffer;
@@ -536,6 +629,37 @@ int selfTest() {
     buffer.clear();
     if (buffer.hasVisiblePixels())
         return 14;
+    using T = ThemeId;
+    struct Example {
+        int year, month, day;
+        T expected;
+    };
+    constexpr Example examples[] = {
+        {2026, 1, 2, T::WinterSolstice}, {2026, 1, 5, T::MinorCold},       {2026, 2, 4, T::SpringBegins},
+        {2026, 2, 16, T::NewYearsEve},   {2026, 2, 17, T::SpringFestival}, {2026, 3, 3, T::LanternFestival},
+        {2026, 4, 5, T::Qingming},       {2026, 6, 19, T::DragonBoat},     {2026, 9, 25, T::MidAutumn},
+        {2026, 11, 30, T::MinorSnow},    {2026, 12, 25, T::Christmas},     {2026, 12, 26, T::WinterSolstice},
+        {2025, 8, 29, T::Qixi},          {2025, 7, 31, T::MajorHeat}, // leap sixth lunar month
+        {2020, 10, 1, T::MidAutumn},     {2022, 1, 10, T::Laba},           {2022, 12, 30, T::Laba},
+        {2051, 1, 1, T::NewYear},        {2051, 1, 2, T::Christmas}};
+    for (auto example : examples)
+        if (calendarTheme(example.year, example.month, example.day) != example.expected)
+            return 15;
+    Settings preview;
+    preview.flakes = 40;
+    preview.battery = 1;
+    for (int i = 0; i < int(T::Count); ++i) {
+        scene.setTheme(T(i));
+        scene.fly();
+        scene.sweep();
+        scene.snowman();
+        for (int frame = 0; frame < 90; ++frame)
+            scene.update(1.f / 30, preview, {-1, -1, false});
+        buffer.clear();
+        scene.draw(buffer, preview);
+        if (scene.theme() != T(i) || !buffer.hasVisiblePixels())
+            return 16;
+    }
     return 0;
 }
 } // namespace

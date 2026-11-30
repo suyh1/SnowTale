@@ -1,4 +1,5 @@
 #pragma once
+#include "themes.hpp"
 #include <windows.h>
 #include <filesystem>
 #include <string>
@@ -8,6 +9,7 @@ std::filesystem::path executablePath();
 const std::filesystem::path& assetDir();
 class Music {
 public:
+    void setTheme(HWND owner, ThemeId theme);
     void toggle(HWND owner);
     void next(HWND owner);
     void import(HWND owner);
@@ -20,8 +22,11 @@ private:
     void play(HWND owner);
     void loadTracks();
     std::vector<std::filesystem::path> tracks;
+    size_t builtIn = 0;
+    ThemeId theme = ThemeId::Christmas;
     size_t current = 0;
     UINT device = 0;
 };
-HWND showCabin(HINSTANCE instance, RECT screen);
+HWND showCabin(HINSTANCE instance, RECT screen, ThemeId theme);
+void refreshCabin(HWND window, ThemeId theme);
 bool checkMedia();

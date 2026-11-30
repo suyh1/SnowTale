@@ -1,9 +1,9 @@
 #include "scene.hpp"
+#include "season_art.hpp"
 #include <algorithm>
 #include <cmath>
 
 namespace {
-constexpr int column = 4;
 constexpr uint32_t snow = 0xfff2faff, ice = 0xffc0dfea, coal = 0xff292e37, red = 0xffc54342;
 constexpr std::array<uint32_t, 4> paint{0xffffbb45, red, 0xffb87546, 0xff8bcce9};
 constexpr uint32_t lights[4][4] = {{0xffeb6762, 0xfff9ce68, 0xff79c9a6, 0xff9ac9f2},
@@ -87,6 +87,18 @@ void drawTruck(Canvas& c, float x, float y, int style) {
 }
 } // namespace
 
+void Scene::setTheme(ThemeId next) {
+    if (activeTheme == next)
+        return;
+    activeTheme = next;
+    ornaments = {};
+    gifts.clear();
+    shots.clear();
+    loose.clear();
+    sleigh = -200;
+    lastGift = sinceFlight = 0;
+}
+
 float Scene::random(float low, float high) { return std::uniform_real_distribution<float>(low, high)(rng); }
 Scene::Flake Scene::flake(bool anywhere) {
     float layer = random(0, 1);
@@ -98,44 +110,16 @@ void Scene::resize(int w, int h) {
     height = std::max(1, h);
     flakes.clear();
     banks.clear();
+    windowTracks.clear();
+    loose.clear();
+    truck = -100;
+    plowWindow = 0;
     bodies.clear();
     gifts.clear();
     shots.clear();
     ornaments = {};
     held = -1;
     surfaces({});
-}
-void Scene::surfaces(const std::vector<Ledge>& edges) {
-    std::vector<Bank> next;
-    auto add = [&](Ledge e) {
-        if (e.left >= e.right)
-            return;
-        Bank b{e, {}};
-        size_t count = (e.right - e.left + column - 1) / column;
-        auto old = std::find_if(banks.begin(), banks.end(), [&](const Bank& v) {
-            return v.edge.id == e.id && !v.depth.empty() && v.edge.left < e.right && e.left < v.edge.right;
-        });
-        if (old != banks.end()) {
-            if (std::abs(old->edge.left - e.left) < 40 && std::abs(old->edge.y - e.y) < 36) {
-                b.depth = std::move(old->depth);
-            } else {
-                for (size_t i = 0; i < old->depth.size() && !flakes.empty(); i += 3) {
-                    if (old->depth[i] < 1)
-                        continue;
-                    auto& f = flakes[rng() % flakes.size()];
-                    f.x = float(old->edge.left + i * column);
-                    f.y = float(old->edge.y);
-                }
-            }
-        }
-        b.depth.resize(count, 0);
-        next.push_back(std::move(b));
-    };
-    for (const auto& e : edges)
-        add(e);
-    add({0, 0, width, height});
-    std::sort(next.begin(), next.end(), [](const Bank& a, const Bank& b) { return a.edge.y < b.edge.y; });
-    banks = std::move(next);
 }
 float Scene::floorAt(float x, float from, float to) const {
     for (const auto& b : banks) {
@@ -367,33 +351,27 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
         flakes.push_back(flake(true));
     float gust = std::sin(time * .47f) * 13 + cfg.wind * .65f;
     float fall = 1.15f + (cfg.flakes - 40) / 910.f * 1.95f;
+    const auto drift = themeInfo(activeTheme).drift;
+    float sway = drift == Drift::Rain ? 2.f : drift == Drift::Petal || drift == Drift::Leaf ? 23.f : 12.f;
+    if (drift == Drift::Rain) {
+        fall *= 1.9f;
+        gust -= 18;
+    } else if (drift == Drift::Petal || drift == Drift::Star)
+        fall *= .72f;
     for (auto& f : flakes) {
-        f.x += (gust + std::sin(time + f.phase) * 12) * dt;
+        f.x += (gust + std::sin(time + f.phase) * sway) * dt;
         if (f.x < 0)
             f.x += width;
         if (f.x >= width)
             f.x -= width;
         float next = f.y + f.speed * fall * dt;
-        bool landed = false;
-        for (auto& b : banks) {
-            if (f.x < b.edge.left || f.x >= b.edge.right || (b.edge.id > 1 && f.r < 1.15f))
-                continue;
-            size_t index = (int(f.x) - b.edge.left) / column;
-            float top = b.edge.y - b.depth[index];
-            if (f.y > top + 1 || next < top)
-                continue;
-            for (size_t j = index > 0 ? index - 1 : 0; j <= std::min(index + 1, b.depth.size() - 1); ++j) {
-                float cap = cfg.depth * (b.edge.id > 1 ? .68f : 1.f);
-                b.depth[j] = std::min(cap, b.depth[j] + (j == index ? .72f : .35f));
-            }
-            landed = true;
-            break;
-        }
+        bool landed = settle(f.x, f.y, next, cfg, .72f, f.r < 1.15f, 0);
         if (landed || next > height)
             f = flake(false);
         else
             f.y = next;
     }
+    updateLooseSnow(dt, gust, cfg);
     animateBodies(dt, cfg, mouse);
     for (auto& shot : shots) {
         shot.x += shot.vx * dt;
@@ -409,38 +387,10 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
     shots.erase(std::remove_if(shots.begin(), shots.end(),
                                [this](const Shot& s) { return s.x < 0 || s.x > width || s.y > height; }),
                 shots.end());
-    sinceSweep += dt;
+    updatePlow(dt, cfg);
     sinceFlight += dt;
-    if (cfg.plow && sinceSweep >= cfg.plowSeconds)
-        sweep();
-    if (cfg.plow && truck < -50 && sinceSweep > 8 && int(time) != int(time - dt)) {
-        for (const auto& b : banks) {
-            if (b.edge.id > 1)
-                continue;
-            auto full =
-                std::count_if(b.depth.begin(), b.depth.end(), [&](float d) { return d > cfg.depth * .8f; });
-            if (size_t(full) > b.depth.size() / 2) {
-                sweep();
-                break;
-            }
-        }
-    }
     if (cfg.santa && sinceFlight >= cfg.flightSeconds)
         fly();
-    if (truck >= -50) {
-        float prev = truck;
-        truck += (width + 90) / 7.f * cfg.plowSpeed / 100 * dt;
-        for (auto& b : banks) {
-            for (int x = std::max(b.edge.left, int(prev)); x < std::min(b.edge.right, int(truck + 18)); ++x) {
-                auto& d = b.depth[(x - b.edge.left) / column];
-                if (d > 2)
-                    scatter(float(x), float(b.edge.y), 1);
-                d = 0;
-            }
-        }
-        if (truck > width + 40)
-            truck = -100;
-    }
     if (sleigh >= -150) {
         float before = sleigh;
         sleigh += (width + 260) / 9.f * dt;
@@ -479,11 +429,14 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
     gifts.insert(gifts.end(), fallen.begin(), fallen.end());
 }
 void Scene::draw(Canvas& c, const Settings& cfg) const {
+    const bool classic = activeTheme == ThemeId::Christmas;
+    const auto& t = themeInfo(activeTheme);
+    uint32_t bankColor = classic ? 0xe3e2f3fc : (0xb6000000 | (t.color & 0xffffff));
     for (const auto& b : banks) {
         for (size_t i = 0; i < b.depth.size(); ++i) {
             float d = b.depth[i];
             if (d >= .5f)
-                c.rect(float(b.edge.left) + i * column, b.edge.y - d, float(column), d, 0xe3e2f3fc);
+                c.rect(float(b.edge.left) + i * column, b.edge.y - d, float(column), d, bankColor);
         }
     }
     if (cfg.lights) {
@@ -495,6 +448,12 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                 c.line(float(x - 8), prevY, float(x), y, 1.1f, 0xbb456358);
                 if (i % 3 == 2) {
                     auto rgb = lights[cfg.palette][(i / 3) % 4];
+                    if (!classic && cfg.palette == 0)
+                        rgb = (i % 2) ? t.color : t.highlight;
+                    if (!classic && i % 9 == 2) {
+                        c.line(float(x), y, float(x), y + 3, 1, t.ink);
+                        drawMotif(c, t, t.motif, float(x), y + 6, 3.5f);
+                    }
                     c.disc(float(x), y + 2, 3.7f, 0x30000000 | (rgb & 0xffffff));
                     c.disc(float(x), y + 2, 1.9f,
                            (rgb & 0xffffff) | (uint32_t(210 + 40 * std::sin(time * 1.6f + i)) << 24));
@@ -508,15 +467,27 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                 garland(b.edge.left, b.edge.right, b.edge.y);
     }
     if (cfg.trees) {
-        drawTree(c, 34, float(stageAt(34)), 46, ornaments[0]);
-        drawTree(c, float(width - 35), float(stageAt(width - 35)), 56, ornaments[1]);
+        for (int i = 0; i < 2; ++i) {
+            int x = i == 0 ? 34 : width - 35;
+            if (classic)
+                drawTree(c, float(x), float(stageAt(x)), i == 0 ? 46.f : 56.f, ornaments[i]);
+            else
+                drawSeasonStand(c, activeTheme, float(x), float(stageAt(x)), ornaments[i],
+                                i == 0 ? 18.f : 22.f);
+        }
     }
     for (const auto& b : bodies) {
-        if (b.kind == -2)
-            drawSnowman(c, b.x, b.y, b.r);
-        else if (b.kind == -1)
-            c.disc(b.x, b.y - b.r, b.r, snow);
-        else {
+        if (b.kind == -2) {
+            if (classic)
+                drawSnowman(c, b.x, b.y, b.r);
+            else
+                drawSeasonStand(c, activeTheme, b.x, b.y, 0, b.r * 1.55f);
+        } else if (b.kind == -1) {
+            if (classic)
+                c.disc(b.x, b.y - b.r, b.r, snow);
+            else
+                drawOffering(c, activeTheme, b.x, b.y - b.r, b.r);
+        } else {
             if (b.climbing) {
                 for (int side : {-1, 1})
                     c.line(b.x + side * 4, b.y, b.x + side * 4, b.climbBase, 1.2f, 0xffb0804c);
@@ -525,21 +496,39 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                 c.disc(b.x - 2, b.y + 3, 2.1f, red);
                 c.disc(b.x + 2, b.y + 3, 2.1f, red);
             }
-            drawBuddy(c, b.x, b.y, b.kind, std::sin(time * 6 + b.kind) * 1.4f, !b.grounded && b.vy > 90);
+            float stride = std::sin(time * 6 + b.kind) * 1.4f;
+            bool floating = !b.grounded && b.vy > 90;
+            if (classic)
+                drawBuddy(c, b.x, b.y, b.kind, stride, floating);
+            else
+                drawSeasonBuddy(c, t, b.kind, b.x, b.y, stride, floating);
             if (time < b.cannonUntil)
                 c.line(b.x, b.y - 9, b.x + (b.vx < 0 ? -10 : 10), b.y - 14, 4, 0xff6796a9);
         }
     }
-    for (const auto& shot : shots)
-        c.disc(shot.x, shot.y, 3, snow);
+    for (const auto& shot : shots) {
+        if (classic)
+            c.disc(shot.x, shot.y, 3, snow);
+        else
+            drawOffering(c, activeTheme, shot.x, shot.y, 3.5f);
+    }
     if (truck >= -50) {
-        drawTruck(c, truck, float(stageAt(int(truck))), cfg.plowStyle);
+        auto vehicle = [&](float y) {
+            drawTruck(c, truck, y, cfg.plowStyle);
+            if (!classic)
+                drawMotif(c, t, t.motif, truck - 12, y - 18, 6);
+        };
+        if (!plowWindow)
+            vehicle(float(stageAt(int(truck))));
         for (const auto& b : banks) {
-            if (b.edge.id > 1 && truck >= b.edge.left && truck < b.edge.right)
-                drawTruck(c, truck, float(b.edge.y), cfg.plowStyle);
+            if (b.edge.id > 1 && (!plowWindow || b.edge.id == plowWindow) &&
+                truck >= b.edge.left && truck < b.edge.right)
+                vehicle(float(b.edge.y));
         }
     }
-    if (sleigh >= -150) {
+    if (sleigh >= -150 && !classic)
+        drawProcession(c, t, sleigh, height * .15f + std::sin(time * 2) * 5, time);
+    if (sleigh >= -150 && classic) {
         float y = height * .15f + std::sin(time * 2) * 5;
         c.rect(sleigh - 12, y - 3, 25, 8, red);
         c.line(sleigh - 15, y + 8, sleigh + 17, y + 8, 2, 0xffe6bd65);
@@ -553,12 +542,20 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                       false);
     }
     for (const auto& g : gifts) {
+        if (!classic) {
+            drawOffering(c, activeTheme, g.x, g.y, 6);
+            continue;
+        }
         c.rect(g.x - 4, g.y - 4, 8, 8, red);
         c.rect(g.x - 1, g.y - 4, 2, 8, 0xffffce62);
         c.rect(g.x - 4, g.y - 1, 8, 2, 0xffffce62);
     }
     for (const auto& f : flakes) {
         float r = f.r * cfg.size / 100;
+        if (!classic) {
+            drawDrift(c, t, f.x, f.y, r, time * .85f + f.phase);
+            continue;
+        }
         if (f.r > 2.55f) {
             for (int arm = 0; arm < 3; ++arm) {
                 float a = f.phase + time * .18f + arm * 1.0472f, dx = std::cos(a) * r * 1.45f,
@@ -567,5 +564,14 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
             }
         } else
             c.disc(f.x, f.y, r, f.r < 1.45f ? 0x99eaf6ff : 0xddeff9ff);
+    }
+    for (const auto& p : loose) {
+        float r = p.radius * cfg.size / 100;
+        if (classic) {
+            c.disc(p.x, p.y, r, 0xf2eaf6ff);
+            if (r > 2.4f)
+                c.disc(p.x - r * .64f, p.y + r * .22f, r * .7f, 0xe2d7ecfa);
+        } else
+            drawDrift(c, t, p.x, p.y, r, p.age * 4 + p.radius);
     }
 }
