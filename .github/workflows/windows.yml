@@ -36,7 +36,7 @@ jobs:
           }
           $p = Start-Process $compilerSetup -ArgumentList @('/PORTABLE=1','/CURRENTUSER','/VERYSILENT','/NORESTART',('/DIR="{0}"' -f $compilerDir)) -Wait -PassThru -WindowStyle Hidden
           if ($p.ExitCode) { throw "Inno Setup installation failed: $($p.ExitCode)" }
-          $version = '1.2.1'
+          $version = '1.4.0'
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             if ($env:GITHUB_REF_NAME -notmatch '^win64-v(\d+\.\d+\.\d+)$') { throw 'Expected win64-vMAJOR.MINOR.PATCH' }
             $version = $Matches[1]
@@ -83,5 +83,5 @@ jobs:
           sha256sum --check -- *.sha256
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
             --title "SnowTale for Windows x64 · ${GITHUB_REF_NAME#win64-v}" \
-            --notes "托盘中的「避开视频画面」默认开启。已验证 Chrome 播放哔哩哔哩视频时，飘落物会避开画面，并跟随宽屏、网页全屏和页面滚动调整。雪花和彩带等固体堆得更厚、更广才会触发清扫，每趟自动清扫至少间隔 25 秒。雨滴沿窗沿汇流、滑落，星光和火花触地消散。适用于 Windows 10（1607 及以上）和 Windows 11 x64。可用安装包覆盖升级，也可解压便携包后运行 SnowTale.exe。两个文件均附 SHA-256 校验值。" \
+            --notes "单击托盘图标打开设置。主题卡可展开预览，全部主题支持抽屉拖动，天气曲线可滑动选档。设置动效支持减少动画和省电模式。首次安装可选择目标文件夹，偏好和设置缓存均在程序旁的 data 目录。适用于 Windows 10（1607 及以上）和 Windows 11 x64。可用安装包覆盖升级，也可解压便携包后运行 SnowTale.exe。两个文件均附 SHA-256 校验值。" \
             ./*.exe ./*.zip ./*.sha256

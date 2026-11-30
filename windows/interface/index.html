@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>SnowTale 设置</title>
+    <link rel="stylesheet" href="settings.css" />
+    <script defer src="motion.js"></script>
+    <script defer src="settings.js"></script>
+  </head>
+  <body>
+    <div id="shell">
+      <header>
+        <div class="wordmark">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M16 2v28M4 9l24 14M4 23L28 9M11 5l5 5 5-5M11 27l5-5 5 5M4 15l7-2-2-7M28 17l-7 2 2 7M9 26l2-7-7-2M23 6l-2 7 7 2"
+            /></svg
+          >SnowTale
+        </div>
+        <nav id="nav" aria-label="设置分类"></nav>
+        <button class="capsule" id="quick" aria-haspopup="dialog">
+          快捷操作
+        </button>
+      </header>
+      <main id="main" aria-busy="true">
+        <h1>桌面主题</h1>
+        <div class="skeleton init" aria-label="正在读取设置"></div>
+      </main>
+    </div>
+    <dialog id="overlay"><div id="surface"></div></dialog>
+  </body>
+</html>

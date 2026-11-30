@@ -21,7 +21,7 @@ Gdiplus::Color wash(uint32_t ink, uint32_t paper, float amount) {
     };
     return Gdiplus::Color(255, channel(16), channel(8), channel(0));
 }
-void landscape(HDC dc, RECT r, ThemeId id) {
+void landscape(HDC dc, RECT r, ThemeId id, bool thumbnail) {
     using namespace Gdiplus;
     float w = float(r.right), h = float(r.bottom);
     if (w < 1 || h < 1)
@@ -72,15 +72,17 @@ void landscape(HDC dc, RECT r, ThemeId id) {
         }
         SolidBrush shore(wash(t.ink, paper, .69f));
         g.FillEllipse(&shore, w * .23f, h * .825f, w * .16f, h * .009f);
-        FontFamily kai(L"KaiTi");
-        Font heading(kai.GetLastStatus() == Ok ? &kai : FontFamily::GenericSerif(), h * .062f,
-                     FontStyleRegular, UnitPixel);
-        SolidBrush letters(wash(night ? t.highlight : t.ink, paper, .92f));
-        for (size_t i = 0; t.name[i]; ++i)
-            g.DrawString(t.name + i, 1, &heading, PointF(w * .092f, h * (.16f + i * .069f)), &letters);
+        if (!thumbnail) {
+            FontFamily kai(L"KaiTi");
+            Font heading(kai.GetLastStatus() == Ok ? &kai : FontFamily::GenericSerif(), h * .062f,
+                         FontStyleRegular, UnitPixel);
+            SolidBrush letters(wash(night ? t.highlight : t.ink, paper, .92f));
+            for (size_t i = 0; t.name[i]; ++i)
+                g.DrawString(t.name + i, 1, &heading, PointF(w * .092f, h * (.16f + i * .069f)), &letters);
+        }
     }
     Canvas emblem;
-    int side = std::max(1, int(h * .145f));
+    int side = std::max(1, int(h * (thumbnail ? .41f : .145f)));
     if (emblem.resize(side, side, 1)) {
         drawMotif(emblem, t, t.motif, side * .5f, side * .50f, side * .42f);
         emblem.composite(dc, int(w * .31f) - side / 2, int(h * .832f) - side);
@@ -95,9 +97,9 @@ public:
             return false;
         return theme != ThemeId::Christmas || loadPhoto();
     }
-    void paint(HDC dc, RECT r) {
+    void paint(HDC dc, RECT r, bool thumbnail = false) {
         if (theme != ThemeId::Christmas) {
-            landscape(dc, r, theme);
+            landscape(dc, r, theme, thumbnail);
             return;
         }
         if (!photo && !loadPhoto())
@@ -116,7 +118,7 @@ public:
 
 private:
     bool loadPhoto() {
-        auto image = std::make_unique<Gdiplus::Image>((assetDir() / L"screensaver_bg.jpg").c_str());
+        auto image = std::make_unique<Gdiplus::Image>((dataDir() / L"screensaver_bg.jpg").c_str());
         if (image->GetLastStatus() != Gdiplus::Ok || !image->GetWidth() || !image->GetHeight())
             return false;
         photo = std::move(image);
@@ -141,13 +143,31 @@ LRESULT CALLBACK cabinProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, msg, wp, lp);
 }
 } // namespace
+HBITMAP themeThumbnail(HDC target, ThemeId theme) {
+    Cabin scene;
+    scene.theme = theme;
+    if (!scene.open())
+        return nullptr;
+    HDC dc = CreateCompatibleDC(target);
+    if (!dc)
+        return nullptr;
+    HBITMAP bitmap = CreateCompatibleBitmap(target, 640, 320);
+    if (bitmap) {
+        auto previous = SelectObject(dc, bitmap);
+        scene.paint(dc, {0, 0, 640, 320}, true);
+        SelectObject(dc, previous);
+    }
+    DeleteDC(dc);
+    return bitmap;
+}
+
 fs::path executablePath() {
     std::wstring path(32768, L'\0');
     path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
     return path;
 }
-const fs::path& assetDir() {
-    static const fs::path dir = executablePath().parent_path() / L"assets";
+const fs::path& dataDir() {
+    static const fs::path dir = executablePath().parent_path() / L"data";
     return dir;
 }
 void Music::loadTracks() {
@@ -156,11 +176,11 @@ void Music::loadTracks() {
     std::vector<fs::path> playlist;
     if (theme == ThemeId::Christmas) {
         for (auto song : songs)
-            playlist.push_back(assetDir() / L"music" / song);
+            playlist.push_back(dataDir() / L"music" / song);
     } else {
         auto season = static_cast<size_t>(themeInfo(theme).season);
         for (size_t i = 0; i < std::size(seasonalSongs); ++i)
-            playlist.push_back(assetDir() / L"music" /
+            playlist.push_back(dataDir() / L"music" /
                                seasonalSongs[(season + i) % std::size(seasonalSongs)]);
     }
     builtIn = playlist.size();
@@ -222,10 +242,10 @@ void Music::finished(HWND owner, WPARAM status, LPARAM id) {
     if (status == MCI_NOTIFY_SUCCESSFUL && device && device == UINT(id))
         next(owner);
 }
-void Music::import(HWND owner) {
+void Music::import(HWND owner, HWND dialogOwner) {
     std::array<wchar_t, 32768> path{};
     OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.hwndOwner = owner;
+    dialog.hwndOwner = dialogOwner ? dialogOwner : owner;
     dialog.lpstrFilter = L"音乐 (*.mp3;*.wav)\0*.mp3;*.wav\0\0";
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = DWORD(path.size());
@@ -267,12 +287,12 @@ HWND showCabin(HINSTANCE instance, RECT r, ThemeId theme) {
 bool checkMedia() {
     for (auto song : seasonalSongs) {
         std::error_code error;
-        if (!fs::is_regular_file(assetDir() / L"music" / song, error))
+        if (!fs::is_regular_file(dataDir() / L"music" / song, error))
             return false;
     }
     for (auto song : songs) {
         std::error_code error;
-        if (!fs::is_regular_file(assetDir() / L"music" / song, error))
+        if (!fs::is_regular_file(dataDir() / L"music" / song, error))
             return false;
     }
     Cabin cabin;

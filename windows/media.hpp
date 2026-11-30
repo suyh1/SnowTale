@@ -6,13 +6,13 @@
 #include <vector>
 
 std::filesystem::path executablePath();
-const std::filesystem::path& assetDir();
+const std::filesystem::path& dataDir();
 class Music {
 public:
     void setTheme(HWND owner, ThemeId theme);
     void toggle(HWND owner);
     void next(HWND owner);
-    void import(HWND owner);
+    void import(HWND owner, HWND dialogOwner);
     void finished(HWND owner, WPARAM status, LPARAM id);
     void stop();
     bool playing() const { return device != 0; }
@@ -29,4 +29,5 @@ private:
 };
 HWND showCabin(HINSTANCE instance, RECT screen, ThemeId theme);
 void refreshCabin(HWND window, ThemeId theme);
+HBITMAP themeThumbnail(HDC target, ThemeId theme);
 bool checkMedia();

@@ -1,10 +1,30 @@
 # SnowTale for Windows x64
 
-在 Windows 10（1607 及以上）或 Windows 11 的主显示器上运行。从 GitHub Releases 下载 `SnowTale-<版本>-win-x64-setup.exe`，双击后按向导安装。安装范围为当前用户，无需管理员权限。可用同一版本或新版安装器覆盖安装。
+在 Windows 10（1607 及以上）或 Windows 11 的主显示器上运行。从 GitHub Releases 下载 `SnowTale-<版本>-win-x64-setup.exe`，首次安装时在「选择目标位置」页点击「浏览」，选择当前用户可写的文件夹。默认位置为 `%LOCALAPPDATA%\Programs\SnowTale`，也可安装在其他盘。安装范围为当前用户，无需管理员权限。覆盖升级会沿用原目录。
 
 也可以下载 `SnowTale-<版本>-win-x64-portable.zip`，完整解压后运行其中的 `SnowTale.exe`。若另一个版本正在运行，请先从托盘退出它。
 
-从开始菜单打开 SnowTale，单击或右击通知区域的 SnowTale 图标打开控制菜单。图标也可能位于任务栏的隐藏图标区。桌面动画允许鼠标穿透，其他窗口可照常操作。
+从开始菜单打开 SnowTale，单击通知区域的 SnowTale 图标打开设置，右击可打开快捷菜单。图标也可能位于任务栏的隐藏图标区。顶部导航可以切换主题、天气、伙伴、清扫、巡游、音乐和通用设置。只有支持堆积的主题才会显示清扫选项。修改即时生效并保存，关闭设置后桌面动画继续运行。
+
+点按主题卡可展开场景详情并应用主题。打开「全部主题」，拖动顶部把手或用上下方向键调整抽屉高度。在「天气」页，沿折线左右滑动可预览不同档位的飘落数量，松手保存，也可用方向键选择档位。Esc 先收起弹层，再关闭设置。Windows 的减少动画偏好和 SnowTale 的省电模式都能关闭界面的连续动效。
+
+新版设置使用随软件分发的本地界面和电脑上的 Microsoft Edge WebView2 运行时。缺少运行时时，程序自动打开原生设置窗口。运行时可从微软获取。[Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+
+## 数据位置
+
+从 1.3.0 起，安装版和便携版使用相同的目录结构。程序始终从自身所在目录查找数据。
+
+```text
+SnowTale.exe
+data/
+  settings.ini          主题、天气、伙伴数量等偏好
+  music/                内置圣诞配乐与四季小调
+  screensaver_bg.jpg    木屋屏保背景
+  interface/            设置页及界面素材
+  settings-browser/     此副本的 WebView2 缓存与配置
+```
+
+覆盖升级旧安装版时，安装器会将原注册表偏好迁入 `data\settings.ini`，保留登录启动选项。若要把 1.2.1 或更早的安装版换到其他盘，请先原地升级一次以完成迁移。更换安装盘时，先退出程序，将 `data` 备份到安装目录外，卸载后重新选择位置安装，退出程序再还原备份。便携版可在退出后直接移动整个文件夹。选择本地音乐时，程序从文件原位置播放。
 
 ## 选择桌面主题
 
@@ -41,13 +61,13 @@
 
 ## 卸载
 
-在 Windows「设置 → 应用 → 已安装的应用」（Windows 10 为「应用和功能」）中选择 SnowTale 并卸载。卸载器会先退出运行中的已安装副本，再清理安装文件、开始菜单快捷方式、卸载登记、`HKCU\Software\SnowTale.Win64` 设置，以及由此副本创建的登录启动项。登录启动默认关闭。程序只读取所选的本地音乐。用户自行添加到安装目录的文件会保留。
+在 Windows「设置 → 应用 → 已安装的应用」（Windows 10 为「应用和功能」）中选择 SnowTale 并卸载。卸载器会先退出运行中的已安装副本，再清理内置素材、`data\settings.ini`、程序文件、开始菜单快捷方式、Windows 卸载登记和此副本的登录启动项。登录启动默认关闭。自行添加到安装目录或 `data` 下的其他文件会保留。
 
 木屋与山水屏保都在 SnowTale 进程内运行。Windows 的壁纸、系统屏保和电源方案均沿用用户原有设置。Windows 自行维护的运行历史、事件日志以及用户下载的安装器由系统或用户管理。
 
 ## 从源码构建
 
-在配备 Visual Studio 2022 C++ 桌面开发组件、Windows SDK 和 CMake 的 x64 Windows 上，从仓库根目录运行以下命令。
+在配备 Visual Studio 2022 C++ 桌面开发组件、Windows SDK 和 CMake 的 x64 Windows 上，从仓库根目录运行以下命令。首次配置会从 NuGet 下载固定版本的 WebView2 SDK 并校验 SHA-256。离线构建可用 `-DFETCHCONTENT_SOURCE_DIR_WEBVIEW2=<已解压的 SDK 路径>` 指定本地副本。
 
 ```powershell
 cmake -S windows -B build-win -A x64
