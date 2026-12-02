@@ -85,6 +85,7 @@ struct DesktopScan {
     RECT screen;
     float scale;
     const Settings& cfg;
+    bool companionEdges;
     std::vector<RECT> above;
     std::vector<Ledge> edges;
     std::vector<WindowTop> windows;
@@ -119,7 +120,7 @@ struct DesktopScan {
             scan.stack.push_back({w, pid, r});
         if (!taskbar && (style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT)))
             return TRUE;
-        bool collect = taskbar ? scan.cfg.taskbarSnow != 0 : scan.cfg.windowSnow != 0;
+        bool collect = scan.companionEdges || (taskbar ? scan.cfg.taskbarSnow != 0 : scan.cfg.windowSnow != 0);
         int top = int((r.top - scan.screen.top) / scan.scale);
         if (collect && !taskbar)
             scan.windows.push_back({id, int((r.left - scan.screen.left) / scan.scale),
@@ -182,6 +183,7 @@ private:
     void tray(bool add);
     void monitor();
     void scanDesktop();
+    bool needsCompanionEdges() const;
     void animate();
     void menu();
     SettingsView settingsView();
@@ -276,12 +278,15 @@ void App::refreshTheme() {
         Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 }
+bool App::needsCompanionEdges() const {
+    return cfg.pets && scene.theme() != ThemeId::Christmas && (cfg.counts[1] || cfg.counts[3] || cfg.counts[5]);
+}
 void App::scanDesktop() {
     layoutDirty = false;
-    DesktopScan scan{screen, scale, cfg, {}, {}, {}, {}};
-    if (!cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo))
+    DesktopScan scan{screen, scale, cfg, needsCompanionEdges(), {}, {}, {}, {}};
+    if (!cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo || scan.companionEdges))
         EnumWindows(DesktopScan::visit, reinterpret_cast<LPARAM>(&scan));
-    scene.surfaces(scan.edges, scan.windows, animating);
+    scene.surfaces(scan.edges, scan.windows, animating, cfg.windowSnow != 0, cfg.taskbarSnow != 0);
     if (cfg.avoidVideo && !cabin)
         videoMasks = video.update(scan.stack, screen, cfg.battery != 0);
     else {
@@ -324,7 +329,7 @@ void App::monitor() {
     }
 }
 void App::animate() {
-    if (layoutDirty && !cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo))
+    if (layoutDirty && !cabin && (cfg.windowSnow || cfg.taskbarSnow || cfg.avoidVideo || needsCompanionEdges()))
         scanDesktop();
     auto now = Clock::now();
     float dt = std::chrono::duration<float>(now - last).count();

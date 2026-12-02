@@ -28,7 +28,7 @@ public:
     ThemeId theme() const { return activeTheme; }
     void resize(int w, int h);
     void surfaces(const std::vector<Ledge>& edges, const std::vector<WindowTop>& windows = {},
-                  bool animateChanges = true);
+                  bool animateChanges = true, bool windowSnow = true, bool taskbarSnow = true);
     void update(float dt, const Settings& cfg, Pointer mouse);
     void draw(Canvas& canvas, const Settings& cfg) const;
     void sweep();
@@ -40,6 +40,8 @@ public:
 private:
     friend bool checkWindowSnow();
     friend bool checkBuddyInteractions();
+    friend bool checkBirdHabitat();
+    friend bool checkKoiHabitat();
     static constexpr int column = 4;
     enum class DropState { falling, rolling, dripping, impact };
     struct Flake {
@@ -70,6 +72,16 @@ private:
     void updateTransient(Flake& f, Landing landing, float dt, float gust, float fall);
     void updatePlow(float dt, const Settings& cfg);
     void finishSweep();
+    struct BirdFlight {
+        enum class Stage { ready, flying, perched };
+        Stage stage = Stage::ready;
+        uintptr_t ledge = 0;
+        int spanWidth = 0;
+        bool frameRelative = false;
+        float localX = 0, targetX = 0, targetY = 0;
+        float fromX = 0, fromY = 0, apexControl = 0, detour = 0;
+        float impulseX = 0, impulseY = 0, elapsed = 0, duration = 0;
+    };
     struct Body {
         float x, y, vx, vy, r;
         int kind; // -2 snowman, -1 snowball, 0..5 holiday companions
@@ -79,11 +91,20 @@ private:
         BuddyMotion motion{};
         float pace = 0, paceChangeAt = 0, hoverTime = 0, greetAfter = 0, greetStart = -10;
         bool resting = false;
+        BirdFlight bird{};
+        // A tail beat leaves a wake at a point in the pond as the fish swims on.
+        float wakeX = 0, wakeY = 0, wakeTime = -10, wakeTravel = 0;
     };
     struct Gift {
         float x, y, speed;
         bool ornament = true;
     };
+    struct Pond {
+        float left, top, width, height, scale;
+    };
+    Pond koiPond() const;
+    void stepKoi(Body& buddy, float dt, bool selected, bool carried, Pointer mouse);
+    void drawPond(Canvas& canvas, bool foreground) const;
     struct Shot {
         float x, y, vx, vy;
         float launchDelay = 0; // Time before release within the first simulation frame.
@@ -101,7 +122,12 @@ private:
     void noticePointer(Body& buddy, float dt, Pointer mouse, bool visible);
     void carryBuddy(Body& buddy, float dt, Pointer mouse);
     void moveBuddy(Body& buddy, float dt, bool pause);
+    void stepGroundBuddy(Body& buddy, float dt, bool selected, bool carried, Pointer mouse);
     void stepBuddy(Body& buddy, float dt, Pointer mouse, bool onScreen, bool selected);
+    void stepBird(Body& bird, float dt, bool selected, bool carried);
+    void launchBird(Body& bird);
+    bool resolveBirdPerch(const BirdFlight& flight, float& x, float& y) const;
+    float birdPerchHeight(const Ledge& edge, float x) const;
     bool climb(Body& buddy, float dt);
     void scatter(float x, float y, int count);
     int width = 1, height = 1, held = -1;
@@ -114,6 +140,7 @@ private:
     std::mt19937 rng{std::random_device{}()};
     std::vector<Flake> flakes;
     std::vector<Bank> banks;
+    std::vector<Ledge> perches; // Exposed window and taskbar tops, including surfaces with no snow.
     std::unordered_map<uintptr_t, Track> windowTracks;
     std::vector<LooseSnow> loose;
     size_t looseLimit = 240;

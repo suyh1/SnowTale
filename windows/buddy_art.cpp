@@ -77,6 +77,7 @@ void drawCompanion(Canvas& canvas, ThemeId id, int kind, float x, float floor,
                    const BuddyMotion& m, float size) {
     const auto& theme = themeInfo(id);
     const bool classic = id == ThemeId::Christmas;
+    const auto habitat = buddyHabitat(id, kind);
     const float load = ease(0, .16f, m.throwTime) * (1 - ease(.16f, .27f, m.throwTime));
     const float release = ease(.16f, .30f, m.throwTime) * (1 - ease(.36f, .70f, m.throwTime));
     const float gait = std::max(m.walk, m.climb);
@@ -93,19 +94,23 @@ void drawCompanion(Canvas& canvas, ThemeId id, int kind, float x, float floor,
         std::max({cheer, release, (.5f + .5f * phase) * m.climb}),
         std::max(m.held, m.air * .8f),
         std::clamp(.48f * std::sin(m.phase - .65f) * gait + .22f * breath + .65f * m.swing, -1.f, 1.f),
-        cheer, m.climb, fidget, fidget * std::sin(m.idleTime * (13.f + kind))};
+        cheer, m.climb, fidget, fidget * std::sin(m.idleTime * (13.f + kind)),
+        m.flight, m.wingbeat, m.swim, phase, std::sin(m.phase - .8f), m.alight};
 
     BuddyBrush root{canvas, {{x, floor}, {size * m.facing, 0}, {0, size}}};
     const float contact = 1 - std::max({m.air, m.held, m.climb});
-    if (contact > .05f)
+    if (habitat != BuddyHabitat::pond && contact > .05f)
         root.oval(0, -.9f, 10.5f + 1.4f * m.landing, 1.5f, (uint32_t(contact * 64) << 24) | 0x362e3d);
-    drawCanopy(root, theme, classic, m);
+    if (habitat == BuddyHabitat::ground)
+        drawCanopy(root, theme, classic, m);
 
     const bool hops = !classic && (kind == 0 || kind == 1 || kind == 5);
     const bool waddles = classic && kind == 1;
     float lift = hops ? std::max(0.f, phase) * 2.8f : .7f * std::abs(phase);
-    float tilt = (waddles ? .085f : .025f) * p.step + .11f * m.swing + .09f * release - .10f * load;
-    auto body = root.part(-1.8f * load + 1.5f * release, -lift * m.walk, tilt);
+    float tilt = (waddles ? .085f : .025f) * p.step + (.11f + .18f * m.flight + .06f * m.swim) * m.swing
+                 + .09f * release - .10f * load;
+    float pivotY = habitat == BuddyHabitat::pond ? -12.f : -12.f * m.flight;
+    auto body = root.part(-1.8f * load + 1.5f * release, pivotY - lift * m.walk, tilt).part(0, -pivotY);
     float compress = .14f * m.landing + .075f * load;
     float stretchX = 1 + .50f * compress - .026f * m.held;
     float stretchY = 1 - compress + .012f * breath + .045f * m.held;

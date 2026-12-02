@@ -3,6 +3,75 @@
 #include <cmath>
 #include <numeric>
 
+bool checkKoiHabitat() {
+    const Pointer away{-1000, -1000, false};
+    for (int fps : {15, 30}) {
+        for (int w : {48, 480}) {
+            Scene scene;
+            scene.rng.seed(321);
+            int h = w / 2, shelf = h - h / 10;
+            scene.resize(w, h);
+            scene.setTheme(fps == 15 ? ThemeId::Qingming : ThemeId::MidAutumn);
+            scene.surfaces({{1, 0, w, shelf}}, {}, false, false, false);
+            Settings cfg;
+            cfg.counts = {0, 0, 0, 3, 0, 0};
+            cfg.flakes = cfg.balls = cfg.trees = cfg.lights = cfg.santa = cfg.plow = 0;
+            auto step = [&](Pointer p) { scene.update(1.f / fps, cfg, p); };
+            step(away);
+            const auto pond = scene.koiPond();
+            if (pond.top + pond.height != shelf || scene.bodies.size() != 3)
+                return false;
+            auto contained = [&](const Scene::Body& b) {
+                return !b.grounded && b.motion.air == 0 && b.motion.chute == 0 && b.motion.swim > 0 &&
+                       b.x - 20 * pond.scale >= pond.left && b.x + 20 * pond.scale <= pond.left + pond.width &&
+                       b.y - 25 * pond.scale >= pond.top && b.y <= shelf;
+            };
+            // Different lanes, headings and phases in the same water volume.
+            const auto& first = scene.bodies.front();
+            const auto& last = scene.bodies.back();
+            if (first.y >= last.y || first.motion.phase == last.motion.phase || first.vx * scene.bodies[1].vx >= 0)
+                return false;
+            step({last.x, last.y - 12 * pond.scale, true});
+            if (scene.held != 2)
+                return false;
+            for (Pointer p : {Pointer{-400, -400, true}, Pointer{800, 800, true}, Pointer{800, 800, false}}) {
+                step(p);
+                if (!std::all_of(scene.bodies.begin(), scene.bodies.end(), contained))
+                    return false;
+            }
+            float releasedAt = last.x;
+            for (int i = 0; i < fps; ++i)
+                step(away);
+            if (scene.held >= 0 || std::abs(last.x - releasedAt) < pond.scale ||
+                !std::all_of(scene.bodies.begin(), scene.bodies.end(), contained))
+                return false;
+            Canvas overlay;
+            if (!overlay.resize(w, h, 1))
+                return false;
+            scene.draw(overlay, cfg);
+            if (!overlay.hasVisiblePixels())
+                return false;
+            cfg.counts[3] = 0;
+            step(away);
+            overlay.clear();
+            scene.draw(overlay, cfg);
+            if (!scene.bodies.empty() || overlay.hasVisiblePixels())
+                return false;
+            cfg.counts[3] = 1;
+            step(away);
+            const auto& koi = scene.bodies.front();
+            step({koi.x, koi.y - 12 * scene.koiPond().scale, true});
+            if (scene.held != 0)
+                return false;
+            scene.setTheme(ThemeId::Christmas);
+            step(away);
+            if (scene.held >= 0 || scene.bodies.size() != 1 || scene.bodies[0].motion.swim != 0)
+                return false;
+        }
+    }
+    return true;
+}
+
 bool checkBuddyInteractions() {
     for (int fps : {15, 30}) {
         Scene s;
@@ -11,7 +80,7 @@ bool checkBuddyInteractions() {
         s.setTheme(ThemeId::MinorSnow);
         s.surfaces({{1, 0, 400, 240}});
         Settings cfg;
-        cfg.counts = {1, 0, 0, 1, 0, 0};
+        cfg.counts = {1, 0, 0, 0, 1, 0};
         cfg.flakes = cfg.balls = cfg.santa = cfg.plow = 0;
         float dt = 1.f / fps;
         auto step = [&](Pointer p) { s.update(dt, cfg, p); };
@@ -22,7 +91,7 @@ bool checkBuddyInteractions() {
             b.grounded = b.resting = true;
             b.paceChangeAt = s.time + 20;
         }
-        // The rabbit's ears extend above the overlapping koi. Small tap jitter must not pick it up.
+        // The rabbit's ears extend above the overlapping tabby. A small tap jitter isn't a drag.
         Pointer tap{140, 201, true};
         step(tap);
         tap.x += 2;
@@ -46,30 +115,115 @@ bool checkBuddyInteractions() {
         step(grip);
         if (s.held != 1)
             return false;
-        cfg.counts[0] = 0; // Compaction must keep the grip on the fish, 8 DIP right and 11 DIP up.
+        cfg.counts[0] = 0; // Compaction must keep the grip on the cat, 8 DIP right and 11 DIP up.
         for (int i = 0; i < fps / 3; ++i) {
             grip.x += 160 * dt;
             grip.y -= 285 * dt;
             step(grip);
         }
-        const auto& fish = s.bodies.front();
-        if (s.held != 0 || !s.dragging || std::abs(fish.x - grip.x + 8) > .1f ||
-            std::abs(fish.y - grip.y - 11) > .1f || fish.motion.held < .9f)
+        const auto& cat = s.bodies.front();
+        if (s.held != 0 || !s.dragging || std::abs(cat.x - grip.x + 8) > .1f ||
+            std::abs(cat.y - grip.y - 11) > .1f || cat.motion.held < .9f)
             return false;
         grip.down = false;
         step(grip);
-        if (s.held >= 0 || fish.vx <= 45 || fish.vy >= -90 || fish.motion.throwTime >= 0)
+        if (s.held >= 0 || cat.vx <= 45 || cat.vy >= -90 || cat.motion.throwTime >= 0)
             return false;
         bool deployed = false, landed = false;
         for (int i = 0; i < fps * 5; ++i) {
             step(away);
-            deployed |= fish.motion.chute > .6f;
-            landed |= fish.grounded && fish.motion.landing > .3f;
+            deployed |= cat.motion.chute > .6f;
+            landed |= cat.grounded && cat.motion.landing > .3f;
         }
-        if (!deployed || !landed || !fish.grounded || fish.motion.chute > .01f)
+        if (!deployed || !landed || !cat.grounded || cat.motion.chute > .01f)
             return false;
     }
     return true;
+}
+
+bool checkBirdHabitat() {
+    for (int fps : {15, 30}) {
+        for (int kind : {1, 5}) {
+            Scene s;
+            s.rng.seed(41);
+            s.resize(560, 320);
+            s.setTheme(ThemeId::SpringBegins);
+            Settings cfg;
+            cfg.counts = {};
+            cfg.counts[kind] = 1;
+            cfg.flakes = cfg.plow = cfg.santa = cfg.balls = cfg.windowSnow = cfg.taskbarSnow = 0;
+            constexpr uintptr_t id = 7;
+            auto window = [&](int left, int y) {
+                s.surfaces({{id, left, left + 150, y}, {8, 2, 5, 70}, {1, 0, 560, 300}},
+                           {{id, left, left + 150, y, WindowState::normal}}, true, false, false);
+            };
+            window(72, 110);
+            Pointer away{-1000, -1000, false};
+            auto step = [&](Pointer p) { s.update(1.f / fps, cfg, p); };
+            step(away);
+            const auto& b = s.bodies.front();
+            bool stroked = false, glided = false, flared = false;
+            for (int frame = 0; frame < 12 * fps && !b.grounded; ++frame) {
+                step(away);
+                stroked |= b.motion.flight > .8f && std::abs(b.motion.wingbeat) > .65f;
+                glided |= b.motion.flight > .98f && std::abs(b.motion.wingbeat) < .001f;
+                flared |= !b.grounded && b.motion.alight > .85f && b.y < 110 && b.vy > 0;
+                if (b.climbing || b.motion.chute > .01f)
+                    return false;
+            }
+            if (!stroked || !glided || !flared || !b.grounded || b.y != 110 || b.x < 72 || b.x > 222)
+                return false;
+            float oldX = b.x;
+            window(90, 116);
+            for (int i = 0; i < 2 * fps; ++i) {
+                step({oldX + 18, 98, false});
+                if (!b.grounded || std::abs(b.x - oldX - 18) > .1f || b.y != 116)
+                    return false;
+            }
+            for (int i = 0; i < 6 * fps && b.grounded; ++i)
+                step({b.x + 2, b.y - 16, false});
+            if (b.grounded)
+                return false;
+            s.surfaces({}, {{id, 0, 0, 0, WindowState::minimized}}, true, false, false);
+            float minX = b.x, maxX = b.x;
+            for (int i = 0; i < 12 * fps && !b.grounded; ++i) {
+                step(away);
+                minX = std::min(minX, b.x);
+                maxX = std::max(maxX, b.x);
+            }
+            if (!b.grounded || b.y != 320 || maxX - minX < 150)
+                return false;
+            step({b.x, b.y - 12, true});
+            step({300, 180, true});
+            step({300, 180, false});
+            step(away);
+            if (s.held >= 0 || b.grounded || b.bird.stage != Scene::BirdFlight::Stage::flying ||
+                std::hypot(b.x - 300, b.y - 192) > 26 || b.motion.chute != 0)
+                return false;
+        }
+    }
+    Scene flock;
+    flock.rng.seed(82);
+    flock.resize(680, 320);
+    flock.setTheme(ThemeId::MinorSnow);
+    flock.surfaces({{9, 50, 240, 80}, {10, 340, 630, 125}}, {}, true, false, false);
+    Settings cfg;
+    cfg.counts = {0, 2, 0, 0, 0, 1};
+    cfg.flakes = 0;
+    for (int i = 0; i < 15; ++i)
+        flock.update(1.f / 30, cfg, {-1, -1, false});
+    bool firstWindow = false, secondWindow = false;
+    for (size_t i = 0; i < flock.bodies.size(); ++i) {
+        const auto& spot = flock.bodies[i].bird;
+        firstWindow |= spot.ledge == 9;
+        secondWindow |= spot.ledge == 10;
+        for (size_t j = 0; j < i; ++j) {
+            const auto& other = flock.bodies[j].bird;
+            if (spot.ledge == other.ledge && std::abs(spot.targetX - other.targetX) < 42)
+                return false;
+        }
+    }
+    return firstWindow && secondWindow;
 }
 
 // Exercised by the installed application's --self-test, without moving the user's windows.
@@ -227,5 +381,6 @@ bool checkWindowSnow() {
     s.setTheme(ThemeId::NationalDay);
     s.sweep();
     return light.y < 0 && s.flakes.empty() && s.truck >= -50 &&
-           s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow() && checkBuddyInteractions();
+           s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow() &&
+           checkBuddyInteractions() && checkBirdHabitat() && checkKoiHabitat();
 }

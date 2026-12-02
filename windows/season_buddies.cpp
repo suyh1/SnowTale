@@ -58,29 +58,88 @@ void rabbit(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     paintedOval(paw, 0, 2.6f, 2.4f, 3.8f, lavender, white);
 }
 
-void birdFoot(BuddyBrush b, float step, float tuck) {
-    const float ankle = 4 + step * 1.7f - 2 * tuck;
-    b.line(0, 0, step * 1.6f, ankle, 1.15f, 0xff795c55);
-    b.line(step * 1.6f - 1.4f, ankle + .35f, step * 1.6f + 2.6f, ankle, 1.05f, 0xff966851);
+void birdFoot(BuddyBrush b, float step, const BuddyPose& p) {
+    const float tucked = p.flight * (1 - p.alight);
+    const float extension = (4 + step * 1.7f - 2 * p.tuck) * (1 - p.alight) + 5.45f * p.alight;
+    const float ankle = extension * (1 - tucked) - 2.6f * tucked;
+    const float heel = step * 1.6f * (1 - tucked) - 3.6f * tucked + 1.1f * p.alight;
+    auto leg = b.part(0, -1.9f * tucked);
+    leg.line(0, 0, heel, ankle, 1.15f, 0xff795c55);
+    leg.line(heel - 1.4f, ankle + .35f, heel + 2.6f - 3 * tucked, ankle, 1.05f, 0xff966851);
+}
+
+BuddyBrush scaled(BuddyBrush part, float x, float y) {
+    part.axes.xAxis.x *= x;
+    part.axes.xAxis.y *= x;
+    part.axes.yAxis.x *= y;
+    part.axes.yAxis.y *= y;
+    return part;
+}
+
+void flightFeathers(BuddyBrush shoulder, const Theme& t, const BuddyPose& p, bool magpie, bool farSide) {
+    if (p.flight <= 0)
+        return;
+    // On the upstroke the wrist leads and folds. On the power stroke the hand opens into a fan.
+    // The far wing is foreshortened and projects further forward than its near counterpart.
+    const float span = p.flight * (farSide ? .80f : 1.f);
+    const float stroke = p.wingbeat * (1 - .72f * p.alight) + .49f * p.alight;
+    const float shoulderAngle = farSide
+        ? 1.22f + stroke * (1.66f - .35f * stroke)
+        : .70f + stroke * (1.50f - .23f * stroke);
+    auto arm = scaled(shoulder.part(0, 0, shoulderAngle), span, span);
+    const float breadth = magpie ? 1.15f : .82f;
+    const float wristAngle = -.47f - .34f * stroke + .32f * p.alight;
+    const auto hand = scaled(arm.part(-9.2f, -1.9f, wristAngle), 1, 1 + .37f * p.alight);
+    const uint32_t edge = farSide ? indigo : blueBlack;
+    if (magpie) {
+        hand.fill({{1.8f, -1.6f}, {-3.5f, -2.2f}, {-11.3f, -2}, {-16.6f, -1.1f},
+                   {-12.3f, .5f}, {-16.3f, 1.2f}, {-12, 2.9f}, {-14.6f, 3.8f},
+                   {-9.7f, 4.8f}, {-11, 6.1f}, {-6.4f, 6}, {-3.5f, 5.5f}, {1.8f, 4.1f}}, edge);
+        hand.fill({{.7f, -.7f}, {-4.2f, -.9f}, {-10.9f, .4f}, {-6.1f, 1.3f},
+                   {-9.8f, 2.9f}, {-3.3f, 2.6f}, {.9f, 2.1f}}, farSide ? jade : indigo);
+        hand.line(-4.9f, 3.8f, -9.1f, 4.9f, .72f, jade);
+    } else {
+        hand.fill({{2, -1.5f}, {-4.2f, -2}, {-11, -2.3f}, {-18, -2.7f}, {-14, .4f},
+                   {-7.5f, 3.1f}, {-11, 3.1f}, {-5.9f, 5.2f}, {.2f, 5.1f}, {2, 3.5f}}, edge);
+        hand.fill({{.5f, -.6f}, {-4, -1}, {-13.5f, -1.5f}, {-6.8f, .45f}, {-1.1f, 1.9f}}, farSide ? jade : indigo);
+    }
+    arm.fill({{2.3f, -.6f}, {-.4f, -2.9f}, {-4.5f, -4.1f}, {-8.7f, -4.3f}, {-11, -3.1f},
+              {-9.9f, 1.5f}, {-7, 4.2f * breadth}, {-4.3f, 5.1f * breadth}, {-1, 4}, {1.5f, 2.4f}}, edge);
+    arm.fill({{.6f, -.9f}, {-2.2f, -2.1f}, {-6.6f, -3.1f}, {-9, -2.6f}, {-8.4f, -.1f},
+              {-5.8f, 1.8f}, {-2.7f, 2.6f}}, magpie ? (farSide ? 0xffc3ccc1 : white) : indigo);
+    if (!farSide)
+        arm.curve({-.5f, 2.6f}, {-3.6f, 3.8f}, {-7.1f, 1.4f}, .85f, t.color);
+}
+
+BuddyBrush foldedCoverts(BuddyBrush wing, float flight) {
+    // The folded primaries retract underneath the shoulder coverts as the long flight feathers extend.
+    return scaled(wing, 1 - .70f * flight, 1 - .22f * flight);
+}
+
+BuddyBrush flightBody(BuddyBrush body, float flight) {
+    // When the bird stretches into flight its profile lengthens and the breast feathers lie flat.
+    return scaled(body, 1 + .10f * flight, 1 - .18f * flight);
 }
 
 void swallow(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     const float hop = p.lift * 1.5f;
     auto perch = b.part(0, -hop);
-    birdFoot(perch.part(-1.5f, -5.7f), -p.step, p.tuck);
-    birdFoot(perch.part(3.2f, -5.7f), p.step, p.tuck);
+    birdFoot(perch.part(-1.5f, -5.7f), -p.step, p);
+    birdFoot(perch.part(3.2f, -5.7f), p.step, p);
     auto body = perch.part(0, -12.5f, -.09f * p.look);
-    auto tail = body.part(-5.3f, .2f, -.12f + .17f * p.sway + .10f * p.step);
+    auto tail = body.part(-5.3f, .2f, -.12f + .17f * p.sway + .10f * p.step + .12f * p.flight * p.wingbeat);
     tail.fill({{1, -2}, {-5, -2.8f}, {-16, -8}, {-12.6f, -3.4f}, {-6, .8f},
                {-14.2f, 5.8f}, {-16.8f, 8}, {-7.4f, 5}, {.8f, 1.8f}}, blueBlack);
     tail.line(-3, .3f, -12, 5.6f, 1, indigo);
-    auto farWing = body.part(1, -3.5f, .17f + .38f * p.reach + .3f * p.tuck);
+    flightFeathers(body.part(3, -4.5f), t, p, false, true);
+    auto farWing = foldedCoverts(body.part(1, -3.5f, .17f + .38f * p.reach + .3f * p.tuck), p.flight);
     farWing.fill({{1, 2}, {-5, 1}, {-12, -4}, {-16, -10}, {-8, -6}, {-2, -4}}, indigo);
-    paintedOval(body, .8f, .1f, 9.4f, 7.4f, blueBlack, paper);
-    body.fill({{-8.6f, .8f}, {-7, -4}, {-2, -6.7f}, {4, -7}, {8, -4}, {6, -1.2f},
+    auto breast = flightBody(body, p.flight);
+    paintedOval(breast, .8f, .1f, 9.4f, 7.4f, blueBlack, paper);
+    breast.fill({{-8.6f, .8f}, {-7, -4}, {-2, -6.7f}, {4, -7}, {8, -4}, {6, -1.2f},
                {.4f, 1.8f}, {-5, 2.4f}}, blueBlack);
     // The head turns back over the shoulder; the beak dips into the raised coverts.
-    auto head = body.part(5.9f - 2.3f * p.fidget, -6.3f - p.fidget,
+    auto head = body.part(5.9f - 2.3f * p.fidget + 2.4f * p.flight, -6.3f - p.fidget + 2.5f * p.flight,
                           -.28f * p.look - .13f * p.cheer - .55f * p.fidget + .14f * p.beat);
     paintedOval(head, 0, -.4f, 6.3f, 5.7f, blueBlack, indigo);
     auto face = head;
@@ -91,7 +150,9 @@ void swallow(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     face.fill({{4.9f, -.2f}, {10.3f, 1.2f}, {5.3f, 2.1f}}, 0xff99603d);
     eye(head, 2.f - 4.1f * p.fidget, -1.4f, 1.18f, p, blueBlack);
     // The curved leading edge stays attached as the pointed flight feathers sweep up.
-    auto wing = body.part(1.1f, -3.7f, .21f + .13f * p.step + .86f * p.reach + .72f * p.tuck + .31f * p.fidget);
+    flightFeathers(body.part(1.1f, -3.7f), t, p, false, false);
+    auto wing = foldedCoverts(body.part(1.1f, -3.7f, .21f + .13f * p.step + .86f * p.reach +
+                                        .72f * p.tuck + .31f * p.fidget), p.flight);
     wing.fill({{2.4f, -.6f}, {.3f, -3.2f}, {-3.4f, -3.6f}, {-9, -3.2f}, {-17.4f, -6},
                {-14.1f, -2.4f}, {-8.7f, 2.2f}, {-3.8f, 4.5f}, {-.5f, 4}, {1.9f, 2.1f}}, blueBlack);
     wing.fill({{.8f, -1.7f}, {-3, -2.3f}, {-9, -2.2f}, {-14.2f, -4}, {-8.3f, -.2f},
@@ -142,10 +203,16 @@ void panda(BuddyBrush b, const Theme& t, const BuddyPose& p) {
 
 void koi(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     constexpr uint32_t rim = 0xff98584a, coral = 0xffe7855c, finPaper = 0xffffddac;
-    // The tail, dorsal sail and paired fins flex around different roots.
-    auto fish = b.part(0, -11.7f - 1.3f * p.breath - 2.3f * p.fidget,
-                       -.1f - .16f * p.look - .09f * p.cheer - .16f * p.fidget + .10f * p.beat);
-    auto tail = fish.part(-9.1f, 0, .27f * p.step + .28f * p.sway + .23f * p.tuck + .29f * p.fidget - .37f * p.beat);
+    const float kick = p.swim * p.stroke;
+    const float trail = p.swim * p.strokeTrail;
+    const float rest = 1 - p.swim;
+    auto fish = b.part(0, -11.7f - rest * (1.3f * p.breath + 2.3f * p.fidget),
+                       rest * (-.1f - .16f * p.look - .09f * p.cheer - .16f * p.fidget + .10f * p.beat));
+    // Bend only the narrow rear of the trunk. The fan follows the earlier stroke of the peduncle.
+    auto peduncle = fish.part(-4.5f, 0, .33f * kick);
+    const float tailRest = .27f * p.step + .28f * p.sway + .23f * p.tuck + .29f * p.fidget - .37f * p.beat;
+    auto tail = scaled(peduncle.part(-4.6f, 0, rest * tailRest + .69f * trail - .16f * kick),
+                       1 - .18f * trail * trail, 1);
     tail.fill({{2, -1.8f}, {-2.5f, -2.9f}, {-5.7f, -6.3f}, {-11, -9}, {-10.3f, -5.7f},
                {-8, -.8f}, {-7.9f, 2.4f}, {-11.6f, 7.8f}, {-7.9f, 7.4f}, {-4.1f, 5.4f},
                {-.2f, 1.8f}, {2, 1.6f}}, rim);
@@ -153,18 +220,25 @@ void koi(BuddyBrush b, const Theme& t, const BuddyPose& p) {
                {-7.1f, 3.7f}, {-9.2f, 6.3f}, {-5.3f, 4.6f}, {-1.5f, 1.1f}}, coral);
     tail.line(-2.3f, -.6f, -8.2f, -5.7f, .85f, finPaper);
     tail.line(-2.6f, .9f, -7.8f, 5.1f, .85f, finPaper);
-    fish.fill({{-7, -3.7f}, {-8.3f, -8}, {-5.9f, -7.3f}, {-2.8f, -10.1f}, {-.8f, -8.2f},
+    auto dorsal = fish.part(-2.5f, -4, .14f * trail).part(2.5f, 4);
+    dorsal.fill({{-7, -3.7f}, {-8.3f, -8}, {-5.9f, -7.3f}, {-2.8f, -10.1f}, {-.8f, -8.2f},
                {3.3f, -8.8f}, {5.5f, -5.4f}}, rim);
-    fish.fill({{-6.5f, -5.2f}, {-6.8f, -7}, {-4.7f, -6.4f}, {-3, -8.4f},
+    dorsal.fill({{-6.5f, -5.2f}, {-6.8f, -7}, {-4.7f, -6.4f}, {-3, -8.4f},
                {-.9f, -7}, {2.8f, -7.7f}, {4, -5.7f}}, coral);
-    fish.fill({{-11.7f, .2f}, {-8.8f, -3.2f}, {-4.9f, -5.8f}, {1.1f, -7.5f},
+    if (p.swim > 0) {
+        auto farFin = fish.part(6, 3, -.65f + .52f * kick);
+        farFin.fill({{.7f, -.8f}, {2.2f, 3.7f * p.swim}, {.4f, 7.4f * p.swim},
+                     {-1, 7.9f * p.swim}, {-2.2f, 3.4f * p.swim}, {-1.8f, 0}}, coral);
+    }
+    const float bend = -2.f * kick;
+    fish.fill({{-11.7f, .2f + bend}, {-8.8f, -3.2f + .65f * bend}, {-4.9f, -5.8f}, {1.1f, -7.5f},
                {7.6f, -7.1f}, {12, -4.6f}, {15.8f, -1}, {16.1f, 1.8f}, {13.2f, 3.7f},
-               {7.2f, 6.6f}, {1.2f, 7}, {-4.3f, 5.5f}, {-8.8f, 2.9f}}, rim);
-    fish.fill({{-10.4f, .1f}, {-8, -2.7f}, {-4.2f, -5}, {1, -6.5f}, {7.5f, -6.1f},
+               {7.2f, 6.6f}, {1.2f, 7}, {-4.3f, 5.5f}, {-8.8f, 2.9f + .65f * bend}}, rim);
+    fish.fill({{-10.4f, .1f + .86f * bend}, {-8, -2.7f + .53f * bend}, {-4.2f, -5}, {1, -6.5f}, {7.5f, -6.1f},
                {11.6f, -3.9f}, {14.9f, -.6f}, {15.2f, 1.4f}, {12.7f, 3.1f}, {6.9f, 5.8f},
-               {1.2f, 6}, {-4.1f, 4.7f}, {-8.1f, 2.3f}}, paper);
-    fish.fill({{-8.9f, -.8f}, {-4, -4.9f}, {-.5f, -5.8f}, {1, -4.3f}, {-.2f, -2.5f},
-               {-3.2f, -2.2f}, {-3.9f, .4f}, {-6.2f, 1.1f}}, vermilion);
+               {1.2f, 6}, {-4.1f, 4.7f}, {-8.1f, 2.3f + .55f * bend}}, paper);
+    fish.fill({{-8.9f, -.8f + .66f * bend}, {-4, -4.9f}, {-.5f, -5.8f}, {1, -4.3f}, {-.2f, -2.5f},
+               {-3.2f, -2.2f}, {-3.9f, .4f}, {-6.2f, 1.1f + .25f * bend}}, vermilion);
     fish.fill({{3, -5.9f}, {7.3f, -6.1f}, {11.6f, -3.9f}, {10.8f, -1.8f}, {8.3f, -.9f},
                {7.3f, 1.4f}, {4.1f, .5f}, {4.5f, -2.3f}, {2.3f, -3.9f}}, coral);
     for (int row = 0; row < 2; ++row) {
@@ -173,13 +247,16 @@ void koi(BuddyBrush b, const Theme& t, const BuddyPose& p) {
             fish.curve({x + .8f, y - 1.2f}, {x - 1.6f, y}, {x + .6f, y + 1.1f}, .65f, 0xffc6a78c);
         }
     }
-    auto fin = fish.part(5.1f, 3, -.28f * p.step - .46f * p.reach - .28f * p.tuck - .61f * p.fidget + .29f * p.beat);
+    const float finRest = -.28f * p.step - .46f * p.reach - .28f * p.tuck - .61f * p.fidget + .29f * p.beat;
+    auto fin = fish.part(5.1f, 3, rest * finRest + .15f * p.swim - .52f * trail);
     fin.fill({{1, -.8f}, {.3f, 2.7f}, {-2.9f, 6.7f}, {-7.1f, 7.2f}, {-6.2f, 4.6f}, {-2.6f, .7f}}, rim);
     fin.fill({{-.3f, .6f}, {-1.1f, 2.9f}, {-3.2f, 5.7f}, {-5.5f, 6}, {-4.3f, 4.2f}}, finPaper);
     fish.curve({8.2f, .5f}, {8.7f, 3.6f}, {6.9f, 4.4f}, .85f, coral);
     fish.dot(11.6f, -1.3f, 2.2f, t.highlight);
     eye(fish, 11.7f, -1.25f, 1.35f, p);
-    fish.curve({15, 1.6f}, {17.4f, 3.1f}, {18, 1}, .8f, rim);
+    fish.curve({15, 1.6f}, {17.4f + .5f * p.swim, 3.1f + trail}, {18 + 1.5f * p.swim, 1 + 1.9f * trail}, .8f, rim);
+    if (p.swim > 0)
+        fish.curve({13.9f, 2.8f}, {14, 3 + 2.6f * p.swim}, {14.4f - p.swim, 3 + 3.2f * p.swim + trail}, .7f, rim);
 }
 
 void tabby(BuddyBrush b, const Theme& t, const BuddyPose& p) {
@@ -225,18 +302,21 @@ void tabby(BuddyBrush b, const Theme& t, const BuddyPose& p) {
 
 void magpie(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     auto body = b.part(0, -12.3f - .7f * p.lift);
-    birdFoot(body.part(-2.4f, 7), -p.step, p.tuck);
-    birdFoot(body.part(2, 7), p.step, p.tuck);
-    auto tail = body.part(-5.6f, 2.4f, .24f + .18f * p.sway + .10f * p.step + .17f * p.fidget);
+    birdFoot(body.part(-2.4f, 7), -p.step, p);
+    birdFoot(body.part(2, 7), p.step, p);
+    auto tail = body.part(-5.6f, 2.4f, .24f + .18f * p.sway + .10f * p.step + .17f * p.fidget - .24f * p.flight);
     auto plume = tail.part(-.4f, 0, .39f * p.fidget + .08f * p.beat);
     plume.fill({{1.2f, -1.2f}, {-14.6f, -3.2f}, {-17.6f, -3.1f}, {-16.6f, -1.4f}, {-5, .9f}, {.7f, 1}}, indigo);
     tail.fill({{1, -2.6f}, {-8, -3}, {-17.3f, -4.2f}, {-18.4f, -3.2f}, {-17.2f, -1.3f},
                {-9.1f, .9f}, {-15.7f, .5f}, {-14.7f, 2.6f}, {-4.8f, 3.5f}, {1, 1.7f}}, blueBlack);
     tail.fill({{-2, -.8f}, {-14.7f, -2.8f}, {-11.2f, -.9f}, {-3, 1}}, jade);
-    paintedOval(body, .3f, .2f, 9.1f, 8.4f, blueBlack, paper);
-    body.fill({{-7.9f, -2}, {-5.5f, -6.5f}, {.5f, -8}, {6.5f, -6}, {8.4f, -3.5f},
+    flightFeathers(body.part(3.6f, -5), t, p, true, true);
+    auto breast = flightBody(body, p.flight);
+    paintedOval(breast, .3f, .2f, 9.1f, 8.4f, blueBlack, paper);
+    breast.fill({{-7.9f, -2}, {-5.5f, -6.5f}, {.5f, -8}, {6.5f, -6}, {8.4f, -3.5f},
                {5, 1}, {.8f, 1.1f}, {-3.3f, -.2f}}, blueBlack);
-    auto head = body.part(4.8f, -8.4f, -.24f * p.look - .16f * p.cheer - .38f * p.fidget + .15f * p.beat);
+    auto head = body.part(4.8f + 3.8f * p.flight, -8.4f + 3.2f * p.flight,
+                          -.24f * p.look - .16f * p.cheer - .38f * p.fidget + .15f * p.beat);
     paintedOval(head, .8f, -.1f, 7, 6.8f, blueBlack, 0xff40535b);
     head.fill({{-4.5f, -.2f}, {3, -2.2f}, {7.1f, -.6f}, {7.1f, 2}, {4, 5.1f},
                {2.8f, 7.7f}, {1.5f, 6.5f}, {-.5f, 8.3f}, {-3.2f, 5.6f}}, blueBlack);
@@ -244,7 +324,8 @@ void magpie(BuddyBrush b, const Theme& t, const BuddyPose& p) {
     head.line(7, -.4f, 10.2f, .45f, .7f, 0xff89979a);
     head.oval(3.5f, -1.8f, 1.65f, 1.7f, indigo);
     eye(head, 3.6f, -1.7f, 1.3f, p);
-    auto wing = body.part(.6f, -4.4f, -.17f + .12f * p.step + 1.08f * p.reach + .69f * p.tuck);
+    flightFeathers(body.part(.6f, -4.4f), t, p, true, false);
+    auto wing = foldedCoverts(body.part(.6f, -4.4f, -.17f + .12f * p.step + 1.08f * p.reach + .69f * p.tuck), p.flight);
     wing.fill({{2.4f, .3f}, {.9f, -2.7f}, {-2.4f, -3}, {-6.8f, -.2f}, {-10.5f, 3.9f},
                {-15.6f, 7.5f}, {-12, 7.6f}, {-13, 9.2f}, {-8.8f, 8.6f}, {-3, 6.8f}, {.8f, 4.2f}}, blueBlack);
     wing.fill({{.9f, -.9f}, {-2.2f, -1.8f}, {-5.8f, .3f}, {-8.1f, 2.8f}, {-5.4f, 4.3f}, {-1.8f, 3.7f}}, white);

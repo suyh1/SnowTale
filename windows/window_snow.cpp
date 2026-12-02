@@ -129,7 +129,7 @@ void Scene::shed(Bank& bank, const Track& track) {
 }
 
 void Scene::surfaces(const std::vector<Ledge>& edges, const std::vector<WindowTop>& windows,
-                     bool animateChanges) {
+                     bool animateChanges, bool windowSnow, bool taskbarSnow) {
     std::unordered_map<uintptr_t, Track> nextTracks;
     for (const auto& top : windows)
         nextTracks.emplace(top.id, trackWindow(top, animateChanges));
@@ -193,8 +193,14 @@ void Scene::surfaces(const std::vector<Ledge>& edges, const std::vector<WindowTo
         bank.depth.resize(count);
         next.push_back(std::move(bank));
     };
-    for (const auto& edge : edges)
-        add(edge);
+    perches.clear();
+    for (const auto& edge : edges) {
+        auto track = windowTracks.find(edge.id);
+        if (edge.right > edge.left && (track == windowTracks.end() || track->second.top.state == WindowState::normal))
+            perches.push_back(edge);
+        if (edge.id == 1 ? taskbarSnow : windowSnow)
+            add(edge);
+    }
     add({0, 0, width, height});
     std::stable_sort(next.begin(), next.end(),
                      [](const Bank& a, const Bank& b) { return a.edge.y < b.edge.y; });

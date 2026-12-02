@@ -2,16 +2,29 @@
 #include "canvas.hpp"
 #include "themes.hpp"
 
+enum class BuddyHabitat { ground, sky, pond };
+constexpr BuddyHabitat buddyHabitat(ThemeId theme, int kind) {
+    if (theme != ThemeId::Christmas) {
+        if (kind == 1 || kind == 5) // Spring swallow and magpie.
+            return BuddyHabitat::sky;
+        if (kind == 3) // Koi.
+            return BuddyHabitat::pond;
+    }
+    return BuddyHabitat::ground;
+}
+
 // Continuous inputs from the desktop simulation. Time is in seconds, gait phase in radians.
 struct BuddyMotion {
     float phase = 0, clock = 0, facing = 1, walk = 0;
     float attention = 0, look = 0, greeting = 0, throwTime = -1;
     float held = 0, air = 0, chute = 0, climb = 0, landing = 0, swing = 0;
     float idleTime = 0;
+    float flight = 0, wingbeat = 0, swim = 0, alight = 0;
 };
 
 struct BuddyPose {
     float step, lift, breath, blink, look, reach, tuck, sway, cheer, climb, fidget, beat;
+    float flight, wingbeat, swim, stroke, strokeTrail, alight;
 };
 
 using BuddyPoint = CanvasPoint;
