@@ -37,7 +37,7 @@ bool hitCompanion(bool classic, int kind, const BuddyMotion& m, float localX, fl
     constexpr Extent winter[] = {{20, 21, 35}, {17, 15, 36}, {18, 21, 40},
                                  {14, 14, 35}, {15, 16, 36}, {17, 14, 40}};
     constexpr Extent seasonal[] = {{18, 16, 44}, {23, 18, 34}, {15, 15, 34},
-                                   {22, 20, 25}, {19, 16, 34}, {25, 18, 31}};
+                                   {}, {19, 16, 34}, {25, 18, 31}};
     const auto& e = classic ? winter[kind] : seasonal[kind];
     float forward = localX * m.facing;
     if (forward >= -e.back - 3 - 4 * m.flight && forward <= e.front + 3 &&
@@ -85,7 +85,8 @@ void Scene::setTheme(ThemeId next) {
     // These slots represent different animals when switching between Christmas and the seasonal cast.
     // Respawn them in their own habitat, including when the old animal was being dragged.
     for (auto& b : bodies)
-        if (buddyHabitat(activeTheme, b.kind) != buddyHabitat(next, b.kind))
+        if (b.kind >= 0 && (!buddyName(next, b.kind) ||
+                            buddyHabitat(activeTheme, b.kind) != buddyHabitat(next, b.kind)))
             b.r = 0;
     removeExpiredBodies();
     activeTheme = next;
@@ -183,6 +184,8 @@ void Scene::syncBuddies(const Settings& cfg) {
     if (!cfg.pets)
         return;
     for (int k = 0; k < 6; ++k) {
+        if (!buddyName(activeTheme, k))
+            continue;
         for (int i = seen[k]; i < cfg.counts[k]; ++i) {
             float x = random(width * .06f, width * .94f);
             float pace = random(13, 23) * (k % 2 ? 1 : -1);
@@ -194,6 +197,10 @@ void Scene::syncBuddies(const Settings& cfg) {
             b.motion.clock = random(0, 40);
             b.motion.phase = random(0, 6.28f);
             b.motion.facing = pace < 0 ? -1.f : 1.f;
+            if (buddyHabitat(activeTheme, k) == BuddyHabitat::sky) {
+                chooseBirdPerch(b);
+                restBird(b);
+            }
         }
     }
 }
@@ -278,8 +285,7 @@ bool Scene::climb(Body& b, float dt) {
 }
 void Scene::noticePointer(Body& b, float dt, Pointer mouse, bool visible) {
     auto& m = b.motion;
-    const bool inPond = buddyHabitat(activeTheme, b.kind) == BuddyHabitat::pond;
-    float dx = mouse.x - b.x, above = b.y - (inPond ? 12.f * koiPond().scale : 20.f) - mouse.y;
+    float dx = mouse.x - b.x, above = b.y - 20.f - mouse.y;
     float proximity = visible ? std::clamp((88.f - std::hypot(dx, above)) / 48.f, 0.f, 1.f) : 0.f;
     m.attention = approach(m.attention, proximity, 9, dt);
     m.look = approach(m.look, std::clamp(above / 36.f, -1.f, 1.f) * proximity, 10, dt);
@@ -287,7 +293,7 @@ void Scene::noticePointer(Body& b, float dt, Pointer mouse, bool visible) {
         m.facing = dx > 0 ? 1.f : -1.f;
 
     float pointerTravel = std::hypot(mouse.x - previous.x, mouse.y - previous.y);
-    bool watching = (b.grounded || inPond) && proximity > .65f && !mouse.down && m.throwTime < 0 && pointerTravel < 64 * dt;
+    bool watching = b.grounded && proximity > .65f && !mouse.down && m.throwTime < 0 && pointerTravel < 64 * dt;
     b.hoverTime = watching ? b.hoverTime + dt : 0.f;
     if (b.hoverTime > .48f && time >= b.greetAfter) {
         b.greetStart = time;
@@ -397,25 +403,17 @@ void Scene::stepBuddy(Body& b, float dt, Pointer mouse, bool onScreen, bool sele
     if (selected && !mouse.down && !dragging)
         beginThrow(b);
 
-    auto habitat = buddyHabitat(activeTheme, b.kind);
-    switch (habitat) {
-    case BuddyHabitat::sky:
+    if (buddyHabitat(activeTheme, b.kind) == BuddyHabitat::sky) {
         if (carried)
             carryBuddy(b, dt, mouse);
         stepBird(b, dt, selected, carried);
-        break;
-    case BuddyHabitat::pond:
-        stepKoi(b, dt, selected, carried, mouse);
-        break;
-    case BuddyHabitat::ground:
+    } else {
         stepGroundBuddy(b, dt, selected, carried, mouse);
-        break;
     }
     if (m.throwTime >= 0) {
         float elapsed = m.throwTime + dt;
         if (m.throwTime < .26f && elapsed >= .26f && shots.size() < 32) {
-            float size = habitat == BuddyHabitat::pond ? koiPond().scale : 1.f;
-            shots.push_back({b.x + m.facing * 18 * size, b.y - 19 * size, m.facing * random(110, 170),
+            shots.push_back({b.x + m.facing * 18, b.y - 19, m.facing * random(110, 170),
                              -random(70, 120), .26f - m.throwTime});
         }
         m.throwTime = elapsed < .70f ? elapsed : -1.f;
@@ -432,20 +430,15 @@ void Scene::animateBodies(float dt, const Settings& cfg, Pointer mouse) {
         int target = -1;
         for (size_t i = bodies.size(); i > 0; --i) {
             const auto& b = bodies[i - 1];
-            bool fish = buddyHabitat(activeTheme, b.kind) == BuddyHabitat::pond;
-            float size = fish ? koiPond().scale : 1.f;
             float localX = mouse.x - b.x, aboveFeet = b.y - mouse.y;
             float toyHeight = b.r * (b.kind == -2 ? 4 : 2);
             bool hit = b.kind >= 0
-                ? hitCompanion(activeTheme == ThemeId::Christmas, b.kind, b.motion, localX / size, aboveFeet / size)
+                ? hitCompanion(activeTheme == ThemeId::Christmas, b.kind, b.motion, localX, aboveFeet)
                 : std::abs(localX) < b.r + 6 && aboveFeet < toyHeight + 4 && aboveFeet > -6;
             if (!hit)
                 continue;
-            // The entire pond is drawn behind the other companions.
-            if (!fish || target < 0)
-                target = int(i - 1);
-            if (!fish)
-                break;
+            target = int(i - 1);
+            break;
         }
         if (target >= 0) {
             held = target;
@@ -659,19 +652,7 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                                 i == 0 ? 18.f : 22.f);
         }
     }
-    const bool showPond = !classic && cfg.pets && cfg.counts[3] > 0 &&
-                          std::any_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.kind == 3; });
-    if (showPond) {
-        float size = koiPond().scale;
-        drawPond(c, false);
-        for (const auto& b : bodies)
-            if (b.kind == 3)
-                drawCompanion(c, activeTheme, b.kind, b.x, b.y, b.motion, size);
-        drawPond(c, true);
-    }
     for (const auto& b : bodies) {
-        if (buddyHabitat(activeTheme, b.kind) == BuddyHabitat::pond)
-            continue;
         if (b.kind == -2) {
             if (classic)
                 drawSnowman(c, b.x, b.y, b.r);

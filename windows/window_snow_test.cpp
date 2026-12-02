@@ -3,73 +3,53 @@
 #include <cmath>
 #include <numeric>
 
-bool checkKoiHabitat() {
+bool checkSeasonalRoster() {
+    Scene s;
+    s.rng.seed(321);
+    s.resize(480, 240);
+    Settings cfg;
+    cfg.flakes = cfg.balls = cfg.trees = cfg.lights = cfg.santa = cfg.plow = 0;
+    // Version 1.6.1 saved the seasonal fish and Christmas gingerbread in the same slot.
+    cfg.counts = {0, 0, 0, 3, 0, 0};
     const Pointer away{-1000, -1000, false};
-    for (int fps : {15, 30}) {
-        for (int w : {48, 480}) {
-            Scene scene;
-            scene.rng.seed(321);
-            int h = w / 2, shelf = h - h / 10;
-            scene.resize(w, h);
-            scene.setTheme(fps == 15 ? ThemeId::Qingming : ThemeId::MidAutumn);
-            scene.surfaces({{1, 0, w, shelf}}, {}, false, false, false);
-            Settings cfg;
-            cfg.counts = {0, 0, 0, 3, 0, 0};
-            cfg.flakes = cfg.balls = cfg.trees = cfg.lights = cfg.santa = cfg.plow = 0;
-            auto step = [&](Pointer p) { scene.update(1.f / fps, cfg, p); };
-            step(away);
-            const auto pond = scene.koiPond();
-            if (pond.top + pond.height != shelf || scene.bodies.size() != 3)
+    auto step = [&] { s.update(1.f / 30, cfg, away); };
+    s.setTheme(ThemeId::Qingming);
+    step();
+    Canvas overlay;
+    if (!s.bodies.empty() || !overlay.resize(480, 240, 1))
+        return false;
+    s.draw(overlay, cfg);
+    if (overlay.hasVisiblePixels())
+        return false;
+
+    cfg.counts[4] = 2;
+    cfg.counts[5] = 1;
+    auto matchesCounts = [&](int gingerbread) {
+        std::array<int, 6> actual{};
+        for (const auto& b : s.bodies) {
+            if (b.kind < 0 || b.kind >= int(actual.size()))
                 return false;
-            auto contained = [&](const Scene::Body& b) {
-                return !b.grounded && b.motion.air == 0 && b.motion.chute == 0 && b.motion.swim > 0 &&
-                       b.x - 20 * pond.scale >= pond.left && b.x + 20 * pond.scale <= pond.left + pond.width &&
-                       b.y - 25 * pond.scale >= pond.top && b.y <= shelf;
-            };
-            // Different lanes, headings and phases in the same water volume.
-            const auto& first = scene.bodies.front();
-            const auto& last = scene.bodies.back();
-            if (first.y >= last.y || first.motion.phase == last.motion.phase || first.vx * scene.bodies[1].vx >= 0)
-                return false;
-            step({last.x, last.y - 12 * pond.scale, true});
-            if (scene.held != 2)
-                return false;
-            for (Pointer p : {Pointer{-400, -400, true}, Pointer{800, 800, true}, Pointer{800, 800, false}}) {
-                step(p);
-                if (!std::all_of(scene.bodies.begin(), scene.bodies.end(), contained))
-                    return false;
-            }
-            float releasedAt = last.x;
-            for (int i = 0; i < fps; ++i)
-                step(away);
-            if (scene.held >= 0 || std::abs(last.x - releasedAt) < pond.scale ||
-                !std::all_of(scene.bodies.begin(), scene.bodies.end(), contained))
-                return false;
-            Canvas overlay;
-            if (!overlay.resize(w, h, 1))
-                return false;
-            scene.draw(overlay, cfg);
-            if (!overlay.hasVisiblePixels())
-                return false;
-            cfg.counts[3] = 0;
-            step(away);
-            overlay.clear();
-            scene.draw(overlay, cfg);
-            if (!scene.bodies.empty() || overlay.hasVisiblePixels())
-                return false;
-            cfg.counts[3] = 1;
-            step(away);
-            const auto& koi = scene.bodies.front();
-            step({koi.x, koi.y - 12 * scene.koiPond().scale, true});
-            if (scene.held != 0)
-                return false;
-            scene.setTheme(ThemeId::Christmas);
-            step(away);
-            if (scene.held >= 0 || scene.bodies.size() != 1 || scene.bodies[0].motion.swim != 0)
-                return false;
+            ++actual[b.kind];
         }
-    }
-    return true;
+        return actual == std::array<int, 6>{0, 0, 0, gingerbread, 2, 1};
+    };
+    s.setTheme(ThemeId::Christmas);
+    step();
+    if (!matchesCounts(3))
+        return false;
+    // Keep the chosen cookie clear of randomly spawned companions during the grab.
+    auto& cookie = s.bodies.front();
+    cookie.y = 90;
+    s.update(1.f / 30, cfg, {cookie.x, cookie.y - 12, true});
+    if (s.held < 0 || s.bodies[s.held].kind != 3)
+        return false;
+    s.setTheme(ThemeId::MidAutumn);
+    step();
+    if (s.held >= 0 || !matchesCounts(0))
+        return false;
+    s.setTheme(ThemeId::Christmas);
+    step();
+    return matchesCounts(3);
 }
 
 bool checkBuddyInteractions() {
@@ -162,6 +142,16 @@ bool checkBirdHabitat() {
             auto step = [&](Pointer p) { s.update(1.f / fps, cfg, p); };
             step(away);
             const auto& b = s.bodies.front();
+            float firstX = b.x;
+            for (int i = 0; i < 60 * fps; ++i) {
+                if (!b.grounded || b.x != firstX || b.y != 110 || b.motion.flight != 0)
+                    return false;
+                step(away);
+            }
+            for (int i = 0; i < 121 * fps && b.grounded; ++i)
+                step(away);
+            if (b.grounded)
+                return false;
             bool stroked = false, glided = false, flared = false;
             for (int frame = 0; frame < 12 * fps && !b.grounded; ++frame) {
                 step(away);
@@ -175,16 +165,15 @@ bool checkBirdHabitat() {
                 return false;
             float oldX = b.x;
             window(90, 116);
-            for (int i = 0; i < 2 * fps; ++i) {
+            for (int i = 0; i < 60 * fps; ++i) {
                 step({oldX + 18, 98, false});
                 if (!b.grounded || std::abs(b.x - oldX - 18) > .1f || b.y != 116)
                     return false;
             }
-            for (int i = 0; i < 6 * fps && b.grounded; ++i)
-                step({b.x + 2, b.y - 16, false});
+            s.surfaces({}, {{id, 0, 0, 0, WindowState::minimized}}, true, false, false);
+            step(away);
             if (b.grounded)
                 return false;
-            s.surfaces({}, {{id, 0, 0, 0, WindowState::minimized}}, true, false, false);
             float minX = b.x, maxX = b.x;
             for (int i = 0; i < 12 * fps && !b.grounded; ++i) {
                 step(away);
@@ -215,6 +204,8 @@ bool checkBirdHabitat() {
     bool firstWindow = false, secondWindow = false;
     for (size_t i = 0; i < flock.bodies.size(); ++i) {
         const auto& spot = flock.bodies[i].bird;
+        if (!flock.bodies[i].grounded)
+            return false;
         firstWindow |= spot.ledge == 9;
         secondWindow |= spot.ledge == 10;
         for (size_t j = 0; j < i; ++j) {
@@ -223,7 +214,33 @@ bool checkBirdHabitat() {
                 return false;
         }
     }
-    return firstWindow && secondWindow;
+    if (!firstWindow || !secondWindow)
+        return false;
+    int departures = 0, previousAirborne = 0;
+    for (int i = 0; i < 4 * 60 * 30; ++i) {
+        flock.update(1.f / 30, cfg, {-1, -1, false});
+        int airborne = int(std::count_if(flock.bodies.begin(), flock.bodies.end(),
+                                         [](const auto& bird) { return !bird.grounded; }));
+        if (airborne > 1)
+            return false;
+        if (airborne > previousAirborne)
+            ++departures;
+        previousAirborne = airborne;
+    }
+    if (departures < 2)
+        return false;
+    // Even a crowded taskbar is a valid perch. Choosing the hidden floor would force an immediate reflight.
+    flock.resize(80, 200);
+    flock.surfaces({{1, 0, 80, 150}}, {}, true, false, false);
+    cfg.counts[1] = cfg.counts[5] = 3;
+    for (int i = 0; i < 30; ++i) {
+        flock.update(1.f / 30, cfg, {-1, -1, false});
+        if (std::any_of(flock.bodies.begin(), flock.bodies.end(), [](const auto& b) {
+                return !b.grounded || b.y != 150;
+            }))
+            return false;
+    }
+    return true;
 }
 
 // Exercised by the installed application's --self-test, without moving the user's windows.
@@ -382,5 +399,5 @@ bool checkWindowSnow() {
     s.sweep();
     return light.y < 0 && s.flakes.empty() && s.truck >= -50 &&
            s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow() &&
-           checkBuddyInteractions() && checkBirdHabitat() && checkKoiHabitat();
+           checkBuddyInteractions() && checkBirdHabitat() && checkSeasonalRoster();
 }

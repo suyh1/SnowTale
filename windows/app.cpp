@@ -279,7 +279,7 @@ void App::refreshTheme() {
     }
 }
 bool App::needsCompanionEdges() const {
-    return cfg.pets && scene.theme() != ThemeId::Christmas && (cfg.counts[1] || cfg.counts[3] || cfg.counts[5]);
+    return cfg.pets && scene.theme() != ThemeId::Christmas && (cfg.counts[1] || cfg.counts[5]);
 }
 void App::scanDesktop() {
     layoutDirty = false;
@@ -413,11 +413,10 @@ SettingsView App::settingsView() {
         scene.snowman();
     });
     toys.toggle(L"显示桌面伙伴", cfg.pets);
-    const wchar_t* pets[] = {L"小狗", L"企鹅", L"麋鹿", L"姜饼人", L"北极熊", L"小精灵"};
-    const wchar_t* seasonalPets[] = {L"白兔", L"春燕", L"熊猫", L"锦鲤", L"狸花猫", L"喜鹊"};
-    for (int i = 0; i < 6; ++i)
-        toys.choices(classic ? pets[i] : seasonalPets[i], cfg.counts[i],
-                     {{0, L"无"}, {1, L"1 只"}, {2, L"2 只"}, {3, L"3 只"}});
+    for (int i = 0; i < int(cfg.counts.size()); ++i) {
+        if (const auto* name = buddyName(scene.theme(), i))
+            toys.choices(name, cfg.counts[i], {{0, L"无"}, {1, L"1 只"}, {2, L"2 只"}, {3, L"3 只"}});
+    }
     if (landing == Landing::pile) {
         auto& plow = view.page(Page::clearing);
         plow.label = classic ? L"铲雪车" : L"清扫花车";

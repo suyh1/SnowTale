@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <iterator>
 
 // Values are persisted in HKCU. Keep existing IDs stable when adding themes.
 enum class ThemeId {
@@ -45,6 +46,18 @@ enum class ThemeId {
     Count
 };
 constexpr int automaticTheme = -1;
+
+constexpr const wchar_t* buddyName(ThemeId theme, int kind) {
+    // Each row uses its original BuddyN key in settings.ini across both casts.
+    constexpr const wchar_t* names[][2] = {
+        {L"小狗", L"白兔"}, {L"企鹅", L"春燕"}, {L"麋鹿", L"熊猫"},
+        {L"姜饼人", nullptr}, {L"北极熊", L"狸花猫"}, {L"小精灵", L"喜鹊"}
+    };
+    if (kind < 0 || kind >= int(std::size(names)))
+        return nullptr;
+    return names[kind][theme == ThemeId::Christmas ? 0 : 1];
+}
+
 enum class Season { Winter, Spring, Summer, Autumn };
 enum class Motif {
     Lantern,

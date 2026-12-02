@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SnowTale VERSION 1.6.1 LANGUAGES CXX RC)
+project(SnowTale VERSION 1.6.2 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_GENERATOR_PLATFORM MATCHES "ARM")
   message(FATAL_ERROR "Configure SnowTale for Windows x64 (-A x64).")
 endif()
@@ -14,7 +14,7 @@ FetchContent_Declare(webview2
 FetchContent_MakeAvailable(webview2)
 
 add_executable(SnowTale WIN32 app.cpp settings.cpp settings_panel.cpp settings_web.cpp canvas.cpp scene.cpp
-  buddy_art.cpp christmas_buddies.cpp season_buddies.cpp bird_flight.cpp koi_pond.cpp window_snow.cpp window_snow_test.cpp
+  buddy_art.cpp christmas_buddies.cpp season_buddies.cpp bird_flight.cpp window_snow.cpp window_snow_test.cpp
   themes.cpp calendar.cpp season_art.cpp media.cpp video.cpp app.rc)
 set_property(SOURCE app.rc PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app.manifest;${CMAKE_CURRENT_SOURCE_DIR}/SnowTale.ico")
 target_include_directories(SnowTale SYSTEM PRIVATE "${webview2_SOURCE_DIR}/build/native/include")

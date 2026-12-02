@@ -95,11 +95,11 @@ void drawCompanion(Canvas& canvas, ThemeId id, int kind, float x, float floor,
         std::max(m.held, m.air * .8f),
         std::clamp(.48f * std::sin(m.phase - .65f) * gait + .22f * breath + .65f * m.swing, -1.f, 1.f),
         cheer, m.climb, fidget, fidget * std::sin(m.idleTime * (13.f + kind)),
-        m.flight, m.wingbeat, m.swim, phase, std::sin(m.phase - .8f), m.alight};
+        m.flight, m.wingbeat, m.alight};
 
     BuddyBrush root{canvas, {{x, floor}, {size * m.facing, 0}, {0, size}}};
     const float contact = 1 - std::max({m.air, m.held, m.climb});
-    if (habitat != BuddyHabitat::pond && contact > .05f)
+    if (contact > .05f)
         root.oval(0, -.9f, 10.5f + 1.4f * m.landing, 1.5f, (uint32_t(contact * 64) << 24) | 0x362e3d);
     if (habitat == BuddyHabitat::ground)
         drawCanopy(root, theme, classic, m);
@@ -107,9 +107,9 @@ void drawCompanion(Canvas& canvas, ThemeId id, int kind, float x, float floor,
     const bool hops = !classic && (kind == 0 || kind == 1 || kind == 5);
     const bool waddles = classic && kind == 1;
     float lift = hops ? std::max(0.f, phase) * 2.8f : .7f * std::abs(phase);
-    float tilt = (waddles ? .085f : .025f) * p.step + (.11f + .18f * m.flight + .06f * m.swim) * m.swing
+    float tilt = (waddles ? .085f : .025f) * p.step + (.11f + .18f * m.flight) * m.swing
                  + .09f * release - .10f * load;
-    float pivotY = habitat == BuddyHabitat::pond ? -12.f : -12.f * m.flight;
+    float pivotY = -12.f * m.flight;
     auto body = root.part(-1.8f * load + 1.5f * release, pivotY - lift * m.walk, tilt).part(0, -pivotY);
     float compress = .14f * m.landing + .075f * load;
     float stretchX = 1 + .50f * compress - .026f * m.held;

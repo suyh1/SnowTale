@@ -24,6 +24,12 @@ bool perchSpan(const Ledge& e, int width, int height, float& lo, float& hi) {
     hi = end - 1 - pad;
     return true;
 }
+bool aboveTaskbar(const std::vector<Ledge>& perches, int width, int height, float x) {
+    return std::any_of(perches.begin(), perches.end(), [&](const Ledge& edge) {
+        float lo, hi;
+        return edge.id == 1 && perchSpan(edge, width, height, lo, hi) && x >= lo && x <= hi;
+    });
+}
 } // namespace
 
 float Scene::birdPerchHeight(const Ledge& edge, float x) const {
@@ -37,10 +43,8 @@ float Scene::birdPerchHeight(const Ledge& edge, float x) const {
 bool Scene::resolveBirdPerch(const BirdFlight& f, float& x, float& y) const {
     if (f.ledge == 0) {
         x = std::clamp(f.targetX, 0.f, float(width - 1));
-        float lo, hi;
-        for (const auto& e : perches)
-            if (e.id == 1 && perchSpan(e, width, height, lo, hi) && x >= lo && x <= hi)
-                return false;
+        if (aboveTaskbar(perches, width, height, x))
+            return false;
         y = birdPerchHeight({0, 0, width, height}, x);
         return true;
     }
@@ -65,14 +69,11 @@ bool Scene::resolveBirdPerch(const BirdFlight& f, float& x, float& y) const {
     return false;
 }
 
-void Scene::launchBird(Body& b) {
+void Scene::chooseBirdPerch(Body& b) {
     auto& f = b.bird;
-    const bool swallow = b.kind == 1;
     const bool fromPerch = f.stage == BirdFlight::Stage::perched;
-    const float margin = std::min(15.f, (width - 1) * .5f);
-    const float right = width - 1 - margin;
     Ledge dest{0, 0, width, height};
-    float landingX = margin, best = -std::numeric_limits<float>::infinity();
+    float landingX = b.x, best = -std::numeric_limits<float>::infinity();
     struct Reservation { uintptr_t ledge; float x, y; };
     std::vector<Reservation> reserved;
     for (const auto& peer : bodies) {
@@ -104,6 +105,8 @@ void Scene::launchBird(Body& b) {
         bool occupied = std::any_of(reserved.begin(), reserved.end(), [&](const auto& r) { return r.ledge == e.id; });
         for (int sample = 0; sample <= 6; ++sample) {
             float x = sample == 0 ? preferred : lo + (hi - lo) * ((sample - 1) / 5.f);
+            if (e.id == 0 && aboveTaskbar(perches, width, height, x))
+                continue;
             float gap = 46;
             for (const auto& r : reserved) {
                 if (r.ledge == e.id || std::abs(r.y - e.y) < 28)
@@ -128,8 +131,6 @@ void Scene::launchBird(Body& b) {
         if (e.id != 0)
             consider(e);
 
-    f.fromX = b.x;
-    f.fromY = b.y;
     f.targetX = landingX;
     f.targetY = birdPerchHeight(dest, landingX);
     f.ledge = dest.id;
@@ -137,11 +138,32 @@ void Scene::launchBird(Body& b) {
     auto frame = windowTracks.find(dest.id);
     f.frameRelative = dest.id > 1 && frame != windowTracks.end();
     f.localX = landingX - (f.frameRelative ? frame->second.top.left : dest.left);
+}
+
+void Scene::restBird(Body& b) {
+    auto& f = b.bird;
+    f.stage = BirdFlight::Stage::perched;
+    f.elapsed = 0;
+    f.duration = b.kind == 1 ? random(70, 140) : random(90, 180);
+    b.grounded = b.resting = true;
+    b.x = f.targetX;
+    b.y = f.targetY;
+    b.vx = b.vy = 0;
+}
+
+void Scene::launchBird(Body& b) {
+    auto& f = b.bird;
+    const bool swallow = b.kind == 1;
+    const bool fromPerch = f.stage == BirdFlight::Stage::perched;
+    chooseBirdPerch(b);
+    f.fromX = b.x;
+    f.fromY = b.y;
 
     // A return to the same small window still makes a broad excursion before turning home.
-    float dx = std::abs(landingX - b.x);
-    float leftRoom = std::max(0.f, std::min(landingX, b.x) - margin);
-    float rightRoom = std::max(0.f, right - std::max(landingX, b.x));
+    const float margin = std::min(15.f, (width - 1) * .5f);
+    float dx = std::abs(f.targetX - b.x);
+    float leftRoom = std::max(0.f, std::min(f.targetX, b.x) - margin);
+    float rightRoom = std::max(0.f, width - 1 - margin - std::max(f.targetX, b.x));
     float desired = std::max(0.f, width * random(.37f, .56f) - dx);
     f.detour = rightRoom > leftRoom ? std::min(rightRoom, desired) : -std::min(leftRoom, desired);
     float rise = height * (swallow ? random(.33f, .58f) : random(.24f, .49f));
@@ -179,17 +201,6 @@ void Scene::stepBird(Body& b, float dt, bool selected, bool carried) {
         }
         return;
     }
-    if (f.stage == Stage::ready && f.duration == 0 && f.elapsed < .32f && m.held < .01f) {
-        for (const auto& peer : bodies) {
-            if (&peer != &b && peer.bird.stage == Stage::flying && peer.bird.elapsed < .36f &&
-                std::hypot(peer.x - b.x, peer.y - b.y) < 38) {
-                b.x = std::clamp(b.x, 0.f, float(width - 1));
-                b.y = std::clamp(b.y, 0.f, float(height));
-                f.elapsed += dt;
-                return;
-            }
-        }
-    }
     float targetX = f.targetX, targetY = f.targetY;
     bool valid = f.stage != Stage::ready && resolveBirdPerch(f, targetX, targetY);
     // A modest window move carries its passenger. A jump, minimization or occlusion starts a new arc.
@@ -217,6 +228,12 @@ void Scene::stepBird(Body& b, float dt, bool selected, bool carried) {
         f.elapsed += dt;
         if (f.elapsed < f.duration || m.throwTime >= 0)
             return;
+        if (std::any_of(bodies.begin(), bodies.end(), [](const Body& peer) {
+                return peer.bird.stage == BirdFlight::Stage::flying;
+            })) {
+            f.duration = f.elapsed + random(12, 28);
+            return;
+        }
         launchBird(b);
         targetX = f.targetX;
         targetY = f.targetY;
@@ -251,13 +268,7 @@ void Scene::stepBird(Body& b, float dt, bool selected, bool carried) {
     if (f.elapsed >= f.duration && std::hypot(targetX - f.targetX, targetY - f.targetY) < 1.f) {
         f.targetX = targetX;
         f.targetY = targetY;
-        f.stage = Stage::perched;
-        f.elapsed = 0;
-        f.duration = swallow ? random(2.4f, 4.7f) : random(3.2f, 6.2f);
-        b.grounded = b.resting = true;
         m.landing = std::clamp(b.vy / 155.f, .28f, .75f);
-        b.x = f.targetX;
-        b.y = f.targetY;
-        b.vx = b.vy = 0;
+        restBird(b);
     }
 }

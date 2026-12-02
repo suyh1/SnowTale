@@ -2,14 +2,10 @@
 #include "canvas.hpp"
 #include "themes.hpp"
 
-enum class BuddyHabitat { ground, sky, pond };
+enum class BuddyHabitat { ground, sky };
 constexpr BuddyHabitat buddyHabitat(ThemeId theme, int kind) {
-    if (theme != ThemeId::Christmas) {
-        if (kind == 1 || kind == 5) // Spring swallow and magpie.
-            return BuddyHabitat::sky;
-        if (kind == 3) // Koi.
-            return BuddyHabitat::pond;
-    }
+    if (theme != ThemeId::Christmas && (kind == 1 || kind == 5)) // Spring swallow and magpie.
+        return BuddyHabitat::sky;
     return BuddyHabitat::ground;
 }
 
@@ -19,12 +15,12 @@ struct BuddyMotion {
     float attention = 0, look = 0, greeting = 0, throwTime = -1;
     float held = 0, air = 0, chute = 0, climb = 0, landing = 0, swing = 0;
     float idleTime = 0;
-    float flight = 0, wingbeat = 0, swim = 0, alight = 0;
+    float flight = 0, wingbeat = 0, alight = 0;
 };
 
 struct BuddyPose {
     float step, lift, breath, blink, look, reach, tuck, sway, cheer, climb, fidget, beat;
-    float flight, wingbeat, swim, stroke, strokeTrail, alight;
+    float flight, wingbeat, alight;
 };
 
 using BuddyPoint = CanvasPoint;

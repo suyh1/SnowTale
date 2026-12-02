@@ -41,7 +41,7 @@ private:
     friend bool checkWindowSnow();
     friend bool checkBuddyInteractions();
     friend bool checkBirdHabitat();
-    friend bool checkKoiHabitat();
+    friend bool checkSeasonalRoster();
     static constexpr int column = 4;
     enum class DropState { falling, rolling, dripping, impact };
     struct Flake {
@@ -92,19 +92,11 @@ private:
         float pace = 0, paceChangeAt = 0, hoverTime = 0, greetAfter = 0, greetStart = -10;
         bool resting = false;
         BirdFlight bird{};
-        // A tail beat leaves a wake at a point in the pond as the fish swims on.
-        float wakeX = 0, wakeY = 0, wakeTime = -10, wakeTravel = 0;
     };
     struct Gift {
         float x, y, speed;
         bool ornament = true;
     };
-    struct Pond {
-        float left, top, width, height, scale;
-    };
-    Pond koiPond() const;
-    void stepKoi(Body& buddy, float dt, bool selected, bool carried, Pointer mouse);
-    void drawPond(Canvas& canvas, bool foreground) const;
     struct Shot {
         float x, y, vx, vy;
         float launchDelay = 0; // Time before release within the first simulation frame.
@@ -125,6 +117,8 @@ private:
     void stepGroundBuddy(Body& buddy, float dt, bool selected, bool carried, Pointer mouse);
     void stepBuddy(Body& buddy, float dt, Pointer mouse, bool onScreen, bool selected);
     void stepBird(Body& bird, float dt, bool selected, bool carried);
+    void chooseBirdPerch(Body& bird);
+    void restBird(Body& bird);
     void launchBird(Body& bird);
     bool resolveBirdPerch(const BirdFlight& flight, float& x, float& y) const;
     float birdPerchHeight(const Ledge& edge, float x) const;

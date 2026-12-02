@@ -123,6 +123,13 @@ try {
   );
   await click(".dialog-close");
   await until('!document.querySelector("dialog").open');
+  await clickText("nav button", "伙伴");
+  assert.deepEqual(
+    await run('[...document.querySelectorAll(".setting .segment")].map(group => group.ariaLabel)'),
+    ["白兔", "春燕", "熊猫", "狸花猫", "喜鹊"],
+  );
+  await clickText('[role=group][aria-label="狸花猫"] button', "3 只");
+  await until('document.querySelector(\'[aria-label="狸花猫"] [aria-pressed="true"]\').textContent === "3 只"');
   await clickText("nav button", "天气");
   const plot = await rect(".plot");
   await mouse("mousePressed", plot.x + plot.width * 0.25, plot.y + 32, true);
