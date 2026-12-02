@@ -41,6 +41,7 @@ bool Canvas::resize(int w, int h, float dpiScale) {
     }
     previous = SelectObject(dc, bitmap);
     pixels = static_cast<uint32_t*>(data);
+    coverage.resize(w);
     clear();
     return true;
 }
@@ -97,6 +98,95 @@ void Canvas::ellipse(float x, float y, float rx, float ry, uint32_t color) {
             pixel(col, row, color, unsigned((color >> 24) * coverage));
         }
     }
+}
+
+// Subpixel coverage keeps small eyes, tapered feathers and tilted outlines smooth
+// on the transparent overlay. Composite once per pixel, including translucent edges.
+template<class Scan>
+void Canvas::rasterize(float left, float top, float right, float bottom, uint32_t color, Scan scan) {
+    int x0 = std::max(0, int(std::floor(left))), x1 = std::min(width, int(std::ceil(right)));
+    int y0 = std::max(0, int(std::floor(top))), y1 = std::min(height, int(std::ceil(bottom)));
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    constexpr int samples = 3;
+    const float alpha = float(color >> 24) / samples;
+    auto span = [&](float start, float end) {
+        start = std::max(float(x0), start);
+        end = std::min(float(x1), end);
+        if (start >= end)
+            return;
+        int first = int(start), last = int(std::ceil(end)) - 1;
+        if (first == last) {
+            coverage[first] += end - start;
+            return;
+        }
+        coverage[first] += first + 1 - start;
+        for (int x = first + 1; x < last; ++x)
+            coverage[x] += 1;
+        coverage[last] += end - last;
+    };
+    for (int row = y0; row < y1; ++row) {
+        std::fill(coverage.begin() + x0, coverage.begin() + x1, 0.f);
+        for (int s = 0; s < samples; ++s)
+            scan(row + (s + .5f) / samples, span);
+        for (int x = x0; x < x1; ++x) {
+            auto a = unsigned(std::min(coverage[x], float(samples)) * alpha + .5f);
+            if (a == 255)
+                pixels[size_t(row) * width + x] = color;
+            else if (a)
+                pixel(x, row, color, a);
+        }
+    }
+}
+
+void Canvas::contour(const CanvasTransform& transform, std::initializer_list<CanvasPoint> path, uint32_t color) {
+    if (path.size() < 3)
+        return;
+    vertices.clear();
+    intersections.resize(path.size());
+    for (auto point : path) {
+        auto v = transform.map(point.x, point.y);
+        vertices.push_back({v.x * scale, v.y * scale});
+    }
+    float l = vertices[0].x, t = vertices[0].y, r = l, b = t;
+    for (auto v : vertices) {
+        l = std::min(l, v.x);
+        r = std::max(r, v.x);
+        t = std::min(t, v.y);
+        b = std::max(b, v.y);
+    }
+    rasterize(l, t, r, b, color, [&](float y, auto span) {
+        size_t count = 0;
+        auto prev = vertices.back();
+        for (auto v : vertices) {
+            if ((prev.y > y) != (v.y > y))
+                intersections[count++] = prev.x + (y - prev.y) * (v.x - prev.x) / (v.y - prev.y);
+            prev = v;
+        }
+        std::sort(intersections.begin(), intersections.begin() + count);
+        for (size_t i = 1; i < count; i += 2)
+            span(intersections[i - 1], intersections[i]);
+    });
+}
+
+void Canvas::oval(const CanvasTransform& transform, float x, float y, float rx, float ry, uint32_t color) {
+    if (rx <= 0 || ry <= 0)
+        return;
+    auto center = transform.map(x, y);
+    float cx = center.x * scale, cy = center.y * scale;
+    float a = transform.xAxis.x * rx * scale, b = transform.xAxis.y * rx * scale;
+    float c = transform.yAxis.x * ry * scale, d = transform.yAxis.y * ry * scale;
+    float w = std::hypot(a, c), h = std::hypot(b, d);
+    if (h < .001f)
+        return;
+    float shear = (a * b + c * d) / (h * h), radius = std::abs(a * d - b * c) / h;
+    rasterize(cx - w, cy - h, cx + w, cy + h, color, [&](float scan, auto span) {
+        float dy = scan - cy, v = dy / h;
+        if (std::abs(v) < 1) {
+            float half = radius * std::sqrt(1 - v * v), mid = cx + shear * dy;
+            span(mid - half, mid + half);
+        }
+    });
 }
 void Canvas::polygon(float x, float y, float unit, std::initializer_list<POINT> points, uint32_t color) {
     std::array<float, 16> hits;

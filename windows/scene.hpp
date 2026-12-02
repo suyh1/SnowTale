@@ -1,4 +1,5 @@
 #pragma once
+#include "buddy_art.hpp"
 #include "canvas.hpp"
 #include "settings.hpp"
 #include <array>
@@ -38,6 +39,7 @@ public:
 
 private:
     friend bool checkWindowSnow();
+    friend bool checkBuddyInteractions();
     static constexpr int column = 4;
     enum class DropState { falling, rolling, dripping, impact };
     struct Flake {
@@ -73,7 +75,10 @@ private:
         int kind; // -2 snowman, -1 snowball, 0..5 holiday companions
         bool grounded = false;
         uintptr_t climbing = 0;
-        float climbBase = 0, actionAfter = 0, cannonUntil = 0;
+        float climbBase = 0, climbTop = 0, actionAfter = 0;
+        BuddyMotion motion{};
+        float pace = 0, paceChangeAt = 0, hoverTime = 0, greetAfter = 0, greetStart = -10;
+        bool resting = false;
     };
     struct Gift {
         float x, y, speed;
@@ -81,6 +86,7 @@ private:
     };
     struct Shot {
         float x, y, vx, vy;
+        float launchDelay = 0; // Time before release within the first simulation frame.
     };
     float random(float low, float high);
     ThemeId activeTheme = ThemeId::Christmas;
@@ -89,14 +95,21 @@ private:
     int stageAt(int x) const;
     void animateBodies(float dt, const Settings& cfg, Pointer mouse);
     void syncBuddies(const Settings& cfg);
+    void removeExpiredBodies();
     void mergeBalls();
-    void fire(Body& buddy);
+    void beginThrow(Body& buddy);
+    void noticePointer(Body& buddy, float dt, Pointer mouse, bool visible);
+    void carryBuddy(Body& buddy, float dt, Pointer mouse);
+    void moveBuddy(Body& buddy, float dt, bool pause);
+    void stepBuddy(Body& buddy, float dt, Pointer mouse, bool onScreen, bool selected);
     bool climb(Body& buddy, float dt);
     void scatter(float x, float y, int count);
     int width = 1, height = 1, held = -1;
     float time = 0, sinceSweep = 0, sinceFlight = 0, truck = -100, sleigh = -200, lastGift = 0;
     Pointer previous{-1000, -1000, false};
     Pointer grabbed{};
+    float grabOffsetX = 0, grabOffsetY = 0;
+    bool dragging = false;
     std::array<int, 2> ornaments{};
     std::mt19937 rng{std::random_device{}()};
     std::vector<Flake> flakes;

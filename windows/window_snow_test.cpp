@@ -1,6 +1,76 @@
 #include "scene.hpp"
 #include <algorithm>
+#include <cmath>
 #include <numeric>
+
+bool checkBuddyInteractions() {
+    for (int fps : {15, 30}) {
+        Scene s;
+        s.rng.seed(529);
+        s.resize(400, 260);
+        s.setTheme(ThemeId::MinorSnow);
+        s.surfaces({{1, 0, 400, 240}});
+        Settings cfg;
+        cfg.counts = {1, 0, 0, 1, 0, 0};
+        cfg.flakes = cfg.balls = cfg.santa = cfg.plow = 0;
+        float dt = 1.f / fps;
+        auto step = [&](Pointer p) { s.update(dt, cfg, p); };
+        Pointer away{-1000, -1000, false};
+        step(away);
+        for (auto& b : s.bodies) {
+            b.x = 140; b.y = 240; b.vx = b.vy = 0;
+            b.grounded = b.resting = true;
+            b.paceChangeAt = s.time + 20;
+        }
+        // The rabbit's ears extend above the overlapping koi. Small tap jitter must not pick it up.
+        Pointer tap{140, 201, true};
+        step(tap);
+        tap.x += 2;
+        step(tap);
+        if (s.held != 0 || s.bodies.front().x != 140 || s.dragging)
+            return false;
+        tap.down = false;
+        for (int i = 1; i <= fps / 2; ++i) {
+            step(tap);
+            size_t expected = i * dt < .26f ? 0 : 1;
+            if (s.shots.size() != expected)
+                return false;
+            if (expected && (i - 1) * dt < .26f) {
+                const auto& b = s.bodies.front();
+                float launchX = b.x + b.motion.facing * 18 + s.shots.front().vx * (i * dt - .26f);
+                if (std::abs(s.shots.front().x - launchX) > .1f)
+                    return false;
+            }
+        }
+        Pointer grip{148, 229, true};
+        step(grip);
+        if (s.held != 1)
+            return false;
+        cfg.counts[0] = 0; // Compaction must keep the grip on the fish, 8 DIP right and 11 DIP up.
+        for (int i = 0; i < fps / 3; ++i) {
+            grip.x += 160 * dt;
+            grip.y -= 285 * dt;
+            step(grip);
+        }
+        const auto& fish = s.bodies.front();
+        if (s.held != 0 || !s.dragging || std::abs(fish.x - grip.x + 8) > .1f ||
+            std::abs(fish.y - grip.y - 11) > .1f || fish.motion.held < .9f)
+            return false;
+        grip.down = false;
+        step(grip);
+        if (s.held >= 0 || fish.vx <= 45 || fish.vy >= -90 || fish.motion.throwTime >= 0)
+            return false;
+        bool deployed = false, landed = false;
+        for (int i = 0; i < fps * 5; ++i) {
+            step(away);
+            deployed |= fish.motion.chute > .6f;
+            landed |= fish.grounded && fish.motion.landing > .3f;
+        }
+        if (!deployed || !landed || !fish.grounded || fish.motion.chute > .01f)
+            return false;
+    }
+    return true;
+}
 
 // Exercised by the installed application's --self-test, without moving the user's windows.
 bool checkWindowSnow() {
@@ -157,5 +227,5 @@ bool checkWindowSnow() {
     s.setTheme(ThemeId::NationalDay);
     s.sweep();
     return light.y < 0 && s.flakes.empty() && s.truck >= -50 &&
-           s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow();
+           s.settle(150, 120, 161, cfg, 1.f, false, 0) && s.hasSettledSnow() && checkBuddyInteractions();
 }

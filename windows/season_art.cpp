@@ -2,7 +2,7 @@
 #include <cmath>
 
 namespace {
-constexpr uint32_t ivory = 0xfffff1d8, charcoal = 0xff363d45;
+constexpr uint32_t ivory = 0xfffff1d8;
 // Motifs use a common twenty-unit drawing grid for desktop toys, pedestals and processions.
 struct Brush {
     Canvas& c;
@@ -417,42 +417,5 @@ void drawDrift(Canvas& c, const Theme& t, float x, float y, float r, float phase
             c.line(x, y - r * 1.4f, x, y + r * 1.4f, 1, color);
         }
         break;
-    }
-}
-
-void drawSeasonBuddy(Canvas& c, const Theme& t, int kind, float x, float y, float stride, bool floating) {
-    if (floating) {
-        c.line(x - 12, y - 25, x - 3, y - 12, 1, t.ink);
-        c.line(x + 12, y - 25, x + 3, y - 12, 1, t.ink);
-        c.ellipse(x, y - 25, 13, 4, t.highlight);
-    }
-    Brush b{c, x, y - 9, 1};
-    if (kind == 1 || kind == 5) {
-        drawMotif(c, t, kind == 1 ? Motif::Swallow : Motif::Magpie, x, y - 10 - stride, 10);
-    } else if (kind == 3) {
-        b.fill({{-4, 0}, {-10, -5}, {-8, 0}, {-10, 5}}, t.color);
-        b.oval(1, 0, 7, 4.5f, ivory);
-        b.oval(2, -1, 3, 3, t.color);
-        b.oval(6, -1, 1, 1, charcoal);
-    } else {
-        uint32_t fur = kind == 4 ? 0xffd29a63 : ivory;
-        b.oval(-3 - stride, 7, 2.8f, 1.8f, fur);
-        b.oval(3 + stride, 7, 2.8f, 1.8f, fur);
-        b.oval(0, 2, 5.5f, 6, fur);
-        if (kind == 0) {
-            for (int k : {-1, 1}) {
-                b.oval(k * 3, -11, 1.8f, 4.5f, fur);
-                b.oval(k * 3, -12, .7f, 2.5f, t.color);
-            }
-        } else if (kind == 2) {
-            for (int k : {-1, 1})
-                b.oval(k * 4, -9, 2.5f, 2.5f, charcoal);
-        } else
-            b.fill({{-6, -6}, {-5, -13}, {-1, -9}, {2, -9}, {6, -12}, {6, -5}}, fur);
-        b.oval(0, -5, 6, 5, fur);
-        for (int k : {-1, 1})
-            b.oval(k * 2.5f, -6, kind == 2 ? 1.9f : .85f, kind == 2 ? 2 : 1, charcoal);
-        b.oval(0, -3, .95f, .8f, charcoal);
-        b.stroke(-3, 0, 3, 1, 1.7f, t.color);
     }
 }

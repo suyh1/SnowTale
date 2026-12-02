@@ -28,40 +28,23 @@ void drawTree(Canvas& c, float x, float y, float size, int gifts) {
         c.rect(left + 2, top, 1, 5, 0xffffd379);
     }
 }
-void drawBuddy(Canvas& c, float x, float y, int kind, float stride, bool parachute) {
-    constexpr uint32_t colors[]{0xffb98152, 0xff35475b, 0xffa57950, 0xffbe794d, 0xfff2f5ee, 0xff599272};
-    uint32_t fur = colors[kind];
-    if (parachute) {
-        c.line(x - 13, y - 26, x - 4, y - 10, 1, ice);
-        c.line(x + 13, y - 26, x + 4, y - 10, 1, ice);
-        for (int i = -1; i <= 1; ++i)
-            c.disc(x + i * 7.f, y - 29 - 2.f * (i == 0), 5.5f, i == 0 ? snow : red);
-    }
-    c.disc(x - 3 - stride, y - 2, 2.8f, fur);
-    c.disc(x + 3 + stride, y - 2, 2.8f, fur);
-    c.disc(x, y - 8, 6, fur);
-    c.disc(x, y - 15, 6, fur);
-    if (kind == 0 || kind == 4) {
-        c.disc(x - 5, y - 19, kind == 0 ? 3.5f : 2.2f, fur);
-        c.disc(x + 5, y - 19, 2.5f, fur);
-    } else if (kind == 2) {
-        for (int sign : {-1, 1}) {
-            c.line(x + sign * 3, y - 19, x + sign * 6, y - 25, 1.6f, 0xff774a34);
-            c.line(x + sign * 5, y - 22, x + sign * 8, y - 23, 1.5f, 0xff774a34);
-        }
-    } else if (kind == 5) {
-        c.triangle(x, y - 27, 7, 10, red);
-        c.disc(x, y - 27, 1.8f, snow);
-    }
-    if (kind == 1)
-        c.disc(x, y - 8, 4, snow);
-    if (kind == 3) {
-        c.disc(x, y - 6, 1, snow);
-        c.disc(x, y - 10, 1, snow);
-    }
-    c.disc(x - 2, y - 16, 1, coal);
-    c.disc(x + 2, y - 16, 1, coal);
-    c.disc(x, y - 13, 1.5f, kind == 2 ? red : (kind == 1 ? 0xfff2af49 : coal));
+float approach(float value, float target, float rate, float dt) {
+    return target + (value - target) * std::exp(-rate * dt);
+}
+bool hitCompanion(bool classic, int kind, const BuddyMotion& m, float localX, float aboveFeet) {
+    // The long tails and ears belong to the grip area, as does an open parachute.
+    struct Extent { float back, front, height; };
+    constexpr Extent winter[] = {{20, 21, 35}, {17, 15, 36}, {18, 21, 40},
+                                 {14, 14, 35}, {15, 16, 36}, {17, 14, 40}};
+    constexpr Extent seasonal[] = {{18, 16, 44}, {23, 18, 34}, {15, 15, 34},
+                                   {22, 20, 25}, {19, 16, 34}, {25, 18, 31}};
+    const auto& e = classic ? winter[kind] : seasonal[kind];
+    float forward = localX * m.facing;
+    if (forward >= -e.back - 3 && forward <= e.front + 3 && aboveFeet > -4 && aboveFeet <= e.height + 3)
+        return true;
+    float canopyBase = 24 + 27 * m.chute;
+    return m.chute > .3f && std::abs(forward + 1 + m.swing * 5) <= 4 + 20 * m.chute &&
+           aboveFeet >= canopyBase - 4 && aboveFeet <= canopyBase + 8 + 10 * m.chute;
 }
 void drawSnowman(Canvas& c, float x, float y, float r) {
     c.disc(x, y - r, r, snow);
@@ -184,23 +167,38 @@ bool Scene::hasSettledSnow() const {
 }
 void Scene::syncBuddies(const Settings& cfg) {
     std::array<int, 6> seen{};
-    auto end = std::remove_if(bodies.begin(), bodies.end(), [&](const Body& b) {
-        if (b.kind < 0)
-            return !cfg.balls;
-        return ++seen[b.kind] > (cfg.pets ? cfg.counts[b.kind] : 0);
-    });
-    if (end != bodies.end()) {
-        bodies.erase(end, bodies.end());
-        held = -1;
+    for (auto& b : bodies) {
+        bool keep = b.kind < 0 ? cfg.balls != 0 : ++seen[b.kind] <= (cfg.pets ? cfg.counts[b.kind] : 0);
+        if (!keep)
+            b.r = 0;
     }
+    removeExpiredBodies();
     if (!cfg.pets)
         return;
     for (int k = 0; k < 6; ++k) {
         for (int i = seen[k]; i < cfg.counts[k]; ++i) {
             float x = random(width * .06f, width * .94f);
-            bodies.push_back({x, float(stageAt(int(x))) - 2, random(10, 22) * (k % 2 ? 1 : -1), 0, 7, k});
-            bodies.back().actionAfter = time + random(8, 28);
+            float pace = random(13, 23) * (k % 2 ? 1 : -1);
+            bodies.push_back({x, float(stageAt(int(x))) - 2, pace, 0, 16, k});
+            auto& b = bodies.back();
+            b.pace = pace;
+            b.paceChangeAt = time + random(2, 8);
+            b.actionAfter = time + random(8, 28);
+            b.motion.clock = random(0, 40);
+            b.motion.phase = random(0, 6.28f);
+            b.motion.facing = pace < 0 ? -1.f : 1.f;
         }
+    }
+}
+void Scene::removeExpiredBodies() {
+    for (int i = int(bodies.size()) - 1; i >= 0; --i) {
+        if (bodies[i].r > 0)
+            continue;
+        bodies.erase(bodies.begin() + i);
+        if (held == i)
+            held = -1;
+        else if (held > i)
+            --held;
     }
 }
 void Scene::mergeBalls() {
@@ -227,12 +225,10 @@ void Scene::mergeBalls() {
         }
     }
 }
-void Scene::fire(Body& buddy) {
-    if (shots.size() >= 32)
+void Scene::beginThrow(Body& buddy) {
+    if (buddy.motion.throwTime >= 0)
         return;
-    float direction = buddy.vx < 0 ? -1.f : 1.f;
-    shots.push_back({buddy.x + direction * 9, buddy.y - 12, direction * random(110, 170), -random(70, 120)});
-    buddy.cannonUntil = time + .45f;
+    buddy.motion.throwTime = 0;
     buddy.actionAfter = time + random(12, 30);
 }
 bool Scene::climb(Body& b, float dt) {
@@ -251,14 +247,20 @@ bool Scene::climb(Body& b, float dt) {
         }
         if (b.climbing != e.id)
             continue;
+        b.motion.facing = side == e.left ? 1.f : -1.f;
+        b.climbTop = float(e.y);
         b.x = float(side);
-        b.y -= dt * 38;
+        // Each hand finds the next rung before the body pulls itself up.
+        b.y -= dt * (30.f + 9.f * std::cos(2.f * b.motion.phase));
+        b.vx = 0;
         b.vy = 0;
         b.grounded = false;
         if (b.y <= e.y - 1) {
-            b.x += side == e.left ? 3 : -3;
-            b.y = float(e.y) - 2;
-            b.vx = side == e.left ? 16.f : -16.f;
+            int topX = std::clamp(side + (side == e.left ? 4 : -4), e.left, e.right - 1);
+            b.x = float(topX);
+            b.y = e.y - bank.depth[(topX - e.left) / column];
+            b.pace = std::abs(b.pace) * b.motion.facing;
+            b.grounded = true;
             b.climbing = 0;
             b.actionAfter = time + random(5, 18);
         }
@@ -267,6 +269,132 @@ bool Scene::climb(Body& b, float dt) {
     b.climbing = 0;
     return false;
 }
+void Scene::noticePointer(Body& b, float dt, Pointer mouse, bool visible) {
+    auto& m = b.motion;
+    float dx = mouse.x - b.x, above = b.y - 20.f - mouse.y;
+    float proximity = visible ? std::clamp((88.f - std::hypot(dx, above)) / 48.f, 0.f, 1.f) : 0.f;
+    m.attention = approach(m.attention, proximity, 9, dt);
+    m.look = approach(m.look, std::clamp(above / 36.f, -1.f, 1.f) * proximity, 10, dt);
+    if (b.grounded && proximity > .5f && std::abs(dx) > 4 && m.throwTime < 0)
+        m.facing = dx > 0 ? 1.f : -1.f;
+
+    float pointerTravel = std::hypot(mouse.x - previous.x, mouse.y - previous.y);
+    bool watching = b.grounded && proximity > .65f && !mouse.down && m.throwTime < 0 && pointerTravel < 64 * dt;
+    b.hoverTime = watching ? b.hoverTime + dt : 0.f;
+    if (b.hoverTime > .48f && time >= b.greetAfter) {
+        b.greetStart = time;
+        b.greetAfter = time + random(4.5f, 8.f);
+    }
+    float elapsed = time - b.greetStart;
+    m.greeting = elapsed < 1.f ? std::sin(3.14159f * elapsed) : 0.f;
+}
+void Scene::carryBuddy(Body& b, float dt, Pointer mouse) {
+    float x = std::clamp(mouse.x + grabOffsetX, 0.f, float(width - 1));
+    float y = std::clamp(mouse.y + grabOffsetY, std::min(18.f, float(height)), float(height));
+    b.vx = approach(b.vx, std::clamp((x - b.x) / dt, -480.f, 480.f), 13, dt);
+    b.vy = approach(b.vy, std::clamp((y - b.y) / dt, -580.f, 580.f), 13, dt);
+    b.x = x;
+    b.y = y;
+    b.grounded = false;
+    b.climbing = 0;
+    b.motion.throwTime = -1;
+    b.greetStart = -10;
+    b.motion.greeting = 0;
+}
+void Scene::moveBuddy(Body& b, float dt, bool pause) {
+    auto& m = b.motion;
+    if (b.grounded) {
+        if (time >= b.paceChangeAt) {
+            b.resting = !b.resting;
+            b.paceChangeAt = time + (b.resting ? random(1.2f, 2.8f) : random(4, 10));
+        }
+        bool stand = pause || b.resting || m.attention > .5f || m.throwTime >= 0 || m.landing > .35f;
+        b.vx = approach(b.vx, stand ? 0.f : b.pace, 12, dt);
+        if (!stand && std::abs(b.vx) > 3)
+            m.facing = b.vx > 0 ? 1.f : -1.f;
+    } else {
+        b.vx *= std::exp(-(0.6f + 1.8f * m.chute) * dt);
+    }
+    float margin = std::min(b.r, (width - 1) * .5f);
+    float right = width - 1 - margin;
+    b.x += b.vx * dt;
+    if (b.x < margin || b.x > right) {
+        float direction = b.x < margin ? 1.f : -1.f;
+        b.x = std::clamp(b.x, margin, right);
+        b.vx = direction * std::abs(b.vx);
+        b.pace = direction * std::abs(b.pace);
+    }
+    b.vy = std::min(b.vy + 440 * dt, 220.f - 138.f * m.chute);
+    float next = b.y + b.vy * dt;
+    // A walking foot can step onto the next bank column even if its snow is a little deeper.
+    float floor = floorAt(b.x, b.grounded ? b.y - 5.f : b.y, next);
+    if (b.vy >= 0 && next >= floor) {
+        if (!b.grounded && b.vy > 36) {
+            m.landing = std::clamp(b.vy / 132.f, .25f, 1.f);
+            if (std::abs(b.vx) > 5)
+                b.pace = std::copysign(std::abs(b.pace), b.vx);
+        }
+        b.grounded = true;
+        b.y = floor;
+        b.vy = 0;
+    } else {
+        b.grounded = false;
+        // Keep a tossed character in reach when the pointer flicks towards the top of the desktop.
+        float ceiling = std::min(float(height), 18.f);
+        b.y = std::max(ceiling, next);
+        if (next < ceiling)
+            b.vy = std::max(0.f, b.vy);
+    }
+}
+void Scene::stepBuddy(Body& b, float dt, Pointer mouse, bool onScreen, bool selected) {
+    auto& m = b.motion;
+    m.clock += dt;
+    m.landing = approach(m.landing, 0, 8, dt);
+    bool carried = selected && dragging;
+    noticePointer(b, dt, mouse, onScreen && !carried && (!mouse.down || selected));
+    if (selected && !mouse.down && !dragging)
+        beginThrow(b);
+    float oldX = b.x, oldY = b.y;
+    bool climbing = false;
+    if (carried) {
+        carryBuddy(b, dt, mouse);
+    } else if (selected && mouse.down) {
+        // Keep the original grip point still until the gesture becomes a drag.
+        b.vx = b.vy = 0;
+        climbing = b.climbing != 0;
+    } else {
+        if (b.climbing || (!selected && m.throwTime < 0 && m.attention < .5f))
+            climbing = climb(b, dt);
+        if (!climbing) {
+            if (!selected && b.grounded && time > b.actionAfter + 7)
+                beginThrow(b);
+            moveBuddy(b, dt, selected);
+        }
+    }
+    if (m.throwTime >= 0) {
+        float elapsed = m.throwTime + dt;
+        if (m.throwTime < .26f && elapsed >= .26f && shots.size() < 32)
+            shots.push_back({b.x + m.facing * 18, b.y - 19, m.facing * random(110, 170), -random(70, 120),
+                             .26f - m.throwTime});
+        m.throwTime = elapsed < .70f ? elapsed : -1.f;
+    }
+    float travel = b.grounded && !carried ? std::abs(b.x - oldX) : 0.f;
+    float advance = climbing ? std::abs(b.y - oldY) * .39f : travel * .34f;
+    bool resting = b.resting && b.grounded && !selected && !climbing && m.throwTime < 0 && m.attention < .12f;
+    bool finishingGesture = m.idleTime > 0 && m.idleTime < 1.1f;
+    m.idleTime = resting || finishingGesture ? m.idleTime + dt : 0;
+    m.phase = std::fmod(m.phase + advance, 6.283185f);
+    m.walk = approach(m.walk, std::min(1.f, travel / (dt * 13.f)), 12, dt);
+    m.climb = approach(m.climb, climbing ? 1.f : 0.f, 12, dt);
+    m.held = approach(m.held, carried && mouse.down ? 1.f : 0.f, 14, dt);
+    bool airborne = !b.grounded && !carried && !climbing;
+    m.air = approach(m.air, airborne ? 1.f : 0.f, 12, dt);
+    bool deploy = airborne && b.vy > 72 && m.air > .65f;
+    m.chute = approach(m.chute, deploy ? 1.f : 0.f, deploy ? 6.f : 13.f, dt);
+    float sway = (carried || airborne) ? -b.vx * m.facing / 265.f : 0.f;
+    sway += m.chute * .44f * std::sin(m.clock * 3.1f);
+    m.swing = approach(m.swing, std::clamp(sway, -1.f, 1.f), 8, dt);
+}
 void Scene::animateBodies(float dt, const Settings& cfg, Pointer mouse) {
     syncBuddies(cfg);
     float dx = mouse.x - previous.x, dy = mouse.y - previous.y;
@@ -274,10 +402,17 @@ void Scene::animateBodies(float dt, const Settings& cfg, Pointer mouse) {
     if (onScreen && mouse.down && !previous.down) {
         for (size_t i = bodies.size(); i > 0; --i) {
             const auto& b = bodies[i - 1];
-            float tall = b.kind == -2 ? b.r * 4 : (b.kind < 0 ? b.r * 2 : 26);
-            if (std::abs(b.x - mouse.x) < b.r + 6 && mouse.y > b.y - tall - 4 && mouse.y < b.y + 6) {
+            float localX = mouse.x - b.x, aboveFeet = b.y - mouse.y;
+            float toyHeight = b.r * (b.kind == -2 ? 4 : 2);
+            bool hit = b.kind >= 0
+                ? hitCompanion(activeTheme == ThemeId::Christmas, b.kind, b.motion, localX, aboveFeet)
+                : std::abs(localX) < b.r + 6 && aboveFeet < toyHeight + 4 && aboveFeet > -6;
+            if (hit) {
                 held = int(i - 1);
                 grabbed = mouse;
+                grabOffsetX = b.x - mouse.x;
+                grabOffsetY = b.y - mouse.y;
+                dragging = false;
                 break;
             }
         }
@@ -301,15 +436,15 @@ void Scene::animateBodies(float dt, const Settings& cfg, Pointer mouse) {
             break;
         }
     }
-    if (!mouse.down && held >= 0) {
-        auto& b = bodies[held];
-        if (b.kind >= 0 && std::hypot(mouse.x - grabbed.x, mouse.y - grabbed.y) < 5)
-            fire(b);
-        held = -1;
-    }
+    if (held >= 0 && std::hypot(mouse.x - grabbed.x, mouse.y - grabbed.y) >= 5)
+        dragging = true;
     for (size_t i = 0; i < bodies.size(); ++i) {
         auto& b = bodies[i];
-        if (int(i) == held) {
+        if (b.kind >= 0) {
+            stepBuddy(b, dt, mouse, onScreen, int(i) == held);
+            continue;
+        }
+        if (int(i) == held && mouse.down) {
             b.x = mouse.x;
             b.y = mouse.y + b.r;
             b.vx = std::clamp(dx / dt, -480.f, 480.f);
@@ -318,38 +453,29 @@ void Scene::animateBodies(float dt, const Settings& cfg, Pointer mouse) {
             b.grounded = false;
             continue;
         }
-        if (b.kind >= 0 && climb(b, dt))
-            continue;
-        if (b.kind >= 0 && b.grounded && time > b.actionAfter + 7)
-            fire(b);
         b.x += b.vx * dt;
         if (b.x < b.r || b.x > width - b.r) {
             b.vx = -b.vx;
             b.x = std::clamp(b.x, 0.f, float(width - 1));
         }
-        b.vy = std::min(b.vy + 500 * dt, b.kind >= 0 ? 110.f : 650.f);
+        b.vy = std::min(b.vy + 500 * dt, 650.f);
         float next = b.y + b.vy * dt;
         float floor = floorAt(b.x, b.y, next);
         b.grounded = next >= floor && b.vy >= 0;
         if (b.grounded) {
-            if (b.kind < 0 && b.vy > 410) {
+            if (b.vy > 410) {
                 scatter(b.x, floor, 16);
                 b.r = 0;
             }
             b.y = floor;
             b.vy = 0;
-            if (b.kind < 0)
-                b.vx *= std::exp(-5 * dt);
-            else if (std::abs(b.vx) < 8 || std::abs(b.vx) > 45)
-                b.vx = b.vx < 0 ? -14.f : 14.f;
+            b.vx *= std::exp(-5 * dt);
         } else
             b.y = next;
     }
-    auto end = std::remove_if(bodies.begin(), bodies.end(), [](const Body& b) { return b.r == 0; });
-    if (end != bodies.end()) {
-        bodies.erase(end, bodies.end());
+    if (!mouse.down)
         held = -1;
-    }
+    removeExpiredBodies();
     mergeBalls();
     previous = mouse;
 }
@@ -390,9 +516,11 @@ void Scene::update(float dt, const Settings& cfg, Pointer mouse) {
     updateLooseSnow(dt, gust, cfg);
     animateBodies(dt, cfg, mouse);
     for (auto& shot : shots) {
-        shot.x += shot.vx * dt;
-        shot.vy += 260 * dt;
-        float next = shot.y + shot.vy * dt;
+        float flight = std::max(0.f, dt - shot.launchDelay);
+        shot.launchDelay = 0;
+        shot.x += shot.vx * flight;
+        shot.vy += 260 * flight;
+        float next = shot.y + shot.vy * flight;
         float floor = floorAt(shot.x, shot.y, next);
         if (shot.vy > 0 && next >= floor) {
             scatter(shot.x, floor, 6);
@@ -506,21 +634,13 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
                 drawOffering(c, activeTheme, b.x, b.y - b.r, b.r);
         } else {
             if (b.climbing) {
+                float top = std::max(b.climbTop, b.y - 28.f);
                 for (int side : {-1, 1})
-                    c.line(b.x + side * 4, b.y, b.x + side * 4, b.climbBase, 1.2f, 0xffb0804c);
-                for (float rung = b.climbBase - 5; rung > b.y; rung -= 8)
-                    c.rect(b.x - 4, rung, 8, 1.5f, ice);
-                c.disc(b.x - 2, b.y + 3, 2.1f, red);
-                c.disc(b.x + 2, b.y + 3, 2.1f, red);
+                    c.line(b.x + side * 5, top, b.x + side * 5, b.climbBase, 1.6f, 0xff966c48);
+                for (float rung = b.climbBase - 4; rung > top; rung -= 8)
+                    c.line(b.x - 5, rung, b.x + 5, rung, 1.6f, 0xffe8c48e);
             }
-            float stride = std::sin(time * 6 + b.kind) * 1.4f;
-            bool floating = !b.grounded && b.vy > 90;
-            if (classic)
-                drawBuddy(c, b.x, b.y, b.kind, stride, floating);
-            else
-                drawSeasonBuddy(c, t, b.kind, b.x, b.y, stride, floating);
-            if (time < b.cannonUntil)
-                c.line(b.x, b.y - 9, b.x + (b.vx < 0 ? -10 : 10), b.y - 14, 4, 0xff6796a9);
+            drawCompanion(c, activeTheme, b.kind, b.x, b.y, b.motion);
         }
     }
     for (const auto& shot : shots) {
@@ -554,9 +674,14 @@ void Scene::draw(Canvas& c, const Settings& cfg) const {
         c.disc(sleigh, y - 12, 3, snow);
         c.triangle(sleigh, y - 23, 5, 8, red);
         c.line(sleigh + 12, y, sleigh + 104, y - 3, 1, 0xffd7b884);
-        for (int i = 0; i < 4; ++i)
-            drawBuddy(c, sleigh + 30 + i * 23, y + 4 + std::sin(time * 5 + i) * 3, 2, std::sin(time * 6 + i),
-                      false);
+        for (int i = 0; i < 4; ++i) {
+            BuddyMotion gallop;
+            gallop.phase = time * 7 + i;
+            gallop.clock = time + i;
+            gallop.walk = gallop.air = 1;
+            drawCompanion(c, activeTheme, 2, sleigh + 30 + i * 23, y + 7 + std::sin(gallop.phase) * 2,
+                          gallop, .61f);
+        }
     }
     for (const auto& g : gifts) {
         if (!classic) {
