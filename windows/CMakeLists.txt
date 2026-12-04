@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SnowTale VERSION 1.6.2 LANGUAGES CXX RC)
+project(SnowTale VERSION 1.6.3 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR CMAKE_GENERATOR_PLATFORM MATCHES "ARM")
   message(FATAL_ERROR "Configure SnowTale for Windows x64 (-A x64).")
 endif()
