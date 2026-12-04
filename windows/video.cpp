@@ -101,6 +101,7 @@ bool playerClass(const std::wstring& classes) {
         if (word == L"html5-main-video" || word == L"html5-video-container" || word == L"vjs-tech" ||
             word == L"jw-video" || word == L"dplayer-video" || word == L"bpx-player-video-wrap" ||
             word == L"bpx-player-video-area" || word == L"bpx-player-video-perch" ||
+            word == L"live-player-mounter" ||
             word == L"mediaplayerelement" || word == L"mediaplayerpresenter" || word == L"mediaelement" ||
             word == L"videooverlaywindowviews")
             return true;
@@ -463,6 +464,10 @@ bool checkVideoAvoidance() {
     // Chrome can expose only Bilibili's interaction surface while its custom controls hide the video node.
     if (!playerClass(L"bpx-player-video-perch") || !playerClass(L"bpx-player-video-area active") ||
         playerClass(L"bpx-player-primary-area") || playerClass(L"bpx-player-dm-wrap"))
+        return false;
+    // Bilibili Live exposes the video-sized mount inside a larger column with room info and controls.
+    if (!playerClass(L"live-player-mounter h-100") || playerClass(L"player-ctnr left-container") ||
+        playerClass(L"web-player-icon-feedback") || playerClass(L"live-player-mounter-placeholder"))
         return false;
     Stack stack{{nullptr, 1, {50, 20, 100, 70}}, {nullptr, 2, {0, 0, 150, 100}}};
     auto parts = visibleParts({10, 10, 125, 90}, stack, 1, {0, 0, 150, 100});
